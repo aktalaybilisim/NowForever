@@ -132,6 +132,7 @@ ns.on("PLAYER_LOGIN", function()
 	ns.Parser.build(_G)
 	ns.Tracker.init()
 	ns.Wanted.init()
+	ns.Alert.init()
 	ns.UI.init()
 	ns.EditMode.init()
 	ns.MinimapButton.build({

@@ -430,7 +430,23 @@ local function login(opts)
 	_G.UnitFactionGroup = function(u) if u == "player" then return "Horde" end return unit("side")(u) end
 	_G.UnitClass = function(u) local c = unit("playerClass")(u) return c, c end
 	_G.UnitRace = unit("race")
-	_G.C_Spell = { GetSpellName = function(id) return (id == 8613 or id == 8618) and "Skinning" or "Spell " .. tostring(id) end }
+	local SPELLS = { [8613] = "Skinning", [8618] = "Skinning", [1784] = "Stealth", [5215] = "Prowl", [1856] = "Vanish", [20580] = "Shadowmeld",
+		[11392] = "Invisibility", [3680] = "Lesser Invisibility" }
+	_G.C_Spell = { GetSpellName = function(id) return SPELLS[id] or "Spell " .. tostring(id) end }
+	_G.C_UnitAuras = { GetAuraDataByIndex = function(u, i, filter)
+		eq(filter, "HELPFUL", "buffs only")
+		local x = state.units[u]
+		if x and x.secret then return SECRET end
+		local name = x and x.buffs and x.buffs[i]
+		return name and { name = name } or nil
+	end }
+	_G.C_PvP = { GetZonePVPInfo = function() return state.pvp or "contested" end }
+	_G.UnitIsDeadOrGhost = function(u) if u == "player" then return state.dead == true end return unit("dead", false)(u) end
+	_G.UnitCanAttack = function(u) return not (state.units[u] and state.units[u].harmless) end
+	state.notices, state.sounds = {}, 0
+	_G.SOUNDKIT, _G.ChatTypeInfo, _G.RaidWarningFrame = { RAID_WARNING = 8959 }, { RAID_WARNING = {} }, {}
+	_G.PlaySound = function(id) eq(id, 8959, "the raid warning's sound") state.sounds = state.sounds + 1 end
+	_G.RaidNotice_AddMessage = function(_, text) state.notices[#state.notices + 1] = (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 	_G.C_CVar = { GetCVarBool = function() return state.meter ~= nil end }
 	_G.C_DamageMeter, _G.C_DeathRecap, _G.C_CombatLog, _G.GetPlayerInfoByGUID = nil, nil, nil, nil
 	_G.RAID_CLASS_COLORS, _G.LOCALIZED_CLASS_NAMES_MALE = { ROGUE = { r = 1, g = 0.96, b = 0.41 } }, { ROGUE = "Rogue" }
@@ -1223,6 +1239,102 @@ for _, forever in ipairs({ true, false }) do
 	env.click(first._remove)
 	eq(#NowForeverCharDB.wanted, kept - 1, "the second removes")
 	eq(cells({ cells = win._wanted._rows, box = win._wanted }), kept - 1, "from the page too")
+	env.noErrors()
+
+	print("16. Warnings: an enemy has us as the target, or hides near us")
+	env = login({ forever = forever })
+	st = env.state
+	NowForeverCharDB.wanted[1] = { name = "Stab", count = 3, first = 1, last = 1 }
+	local function warned(text)
+		local n = 0
+		for _, m in ipairs(st.notices) do if m:find(text, 1, true) then n = n + 1 end end
+		return n
+	end
+	st.units.nameplate1 = enemy("Stab")
+	env.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+	env.pass(2)
+	eq(#st.notices, 0, "an enemy near us who looks elsewhere: nothing")
+	st.units.nameplate1.onMe = true
+	env.pass(1)
+	eq(warned("Stab [23] targets you (wanted: 3 attacks)"), 1, "he takes us as the target: a warning, and that he is wanted")
+	eq(st.sounds, 1, "with a sound")
+	ok(env.chat[#env.chat]:find("targets you", 1, true), "in the chat too")
+	env.pass(30)
+	eq(#st.notices, 1, "once, for as long as it goes on")
+	st.units.nameplate1.onMe = false
+	env.pass(5)
+	st.units.nameplate1.onMe = true
+	env.pass(1)
+	eq(#st.notices, 1, "looking away for a moment is not news")
+	st.units.nameplate1.onMe = false
+	env.pass(25)
+	st.units.nameplate1.onMe = true
+	env.pass(1)
+	eq(#st.notices, 2, "later it is")
+	st.units.nameplate2 = enemy("Friend", { side = "Horde", onMe = true })
+	st.units.nameplate3 = enemy("Flagless", { onMe = true, harmless = true })
+	st.units.nameplate4 = enemy("Ghost", { onMe = true, secret = true, buffs = { "Stealth" } })
+	st.units.nameplate5 = { guid = guid(3270, 1), name = "Wolf", onMe = true }
+	st.units.nameplate6 = enemy("Corpse", { onMe = true, dead = true })
+	for i = 2, 6 do env.fire("NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
+	env.pass(2)
+	eq(#st.notices, 2, "our own faction, one who cannot attack us, a hidden name, a creature and a dead one: nothing")
+	st.units.target = enemy("Caster", { onMe = true, level = -1 })
+	env.pass(1)
+	eq(warned("Caster [??] targets you"), 1, "our own target looks at us; far above our level")
+	st.units.target = nil
+	-- where nobody can attack, and the settings
+	st.units.nameplate1.onMe = false
+	env.pass(25)
+	st.units.nameplate1.onMe = true
+	local n = #st.notices
+	st.pvp = "sanctuary"
+	env.pass(1)
+	st.pvp, st.instance = nil, "pvp"
+	env.pass(1)
+	st.instance, st.dead = nil, true
+	env.pass(1)
+	st.dead, NowForeverDB.warnTarget = false, false
+	env.pass(1)
+	eq(#st.notices, n, "not in a sanctuary, in a battleground, dead, or with the warning off")
+	NowForeverDB.warnTarget, NowForeverDB.warnSound = true, false
+	local sounds = st.sounds
+	env.pass(1)
+	eq(#st.notices .. "/" .. st.sounds, (n + 1) .. "/" .. sounds, "on again, without the sound")
+	-- hiding
+	st.units.nameplate7 = enemy("Sneak", { buffs = { "Mark of the Wild", "Stealth" } })
+	env.fire("NAME_PLATE_UNIT_ADDED", "nameplate7")
+	env.pass(1)
+	eq(warned("Sneak [23] is hiding near you: Stealth"), 1, "a hidden one we can see")
+	env.pass(10)
+	eq(warned("Sneak"), 1, "once")
+	st.units.nameplate8 = enemy("Buffed", { buffs = { "Mark of the Wild" } })
+	st.units.nameplate9 = enemy("Ally", { side = "Horde", buffs = { "Stealth" } })
+	for i = 8, 9 do env.fire("NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
+	NowForeverDB.warnStealth = false
+	st.units.mouseover = enemy("Shade", { buffs = { "Shadowmeld" } })
+	env.pass(1)
+	NowForeverDB.warnStealth = true
+	n = #st.notices
+	st.units.mouseover = nil
+	env.pass(1)
+	eq(#st.notices, n, "other buffs, our own faction and the warning off: nothing")
+	if not forever then
+		st.players = { ["Player-1-PROWLER"] = "NightElf" }
+		st.line = { 1, "SPELL_CAST_SUCCESS", false, "Player-1-PROWLER", "Prowler", 0x548, 0, "", nil, 0, 0, 5215, "Prowl", 1 }
+		env.fire("COMBAT_LOG_EVENT_UNFILTERED")
+		st.line[2] = "SPELL_AURA_APPLIED"
+		env.fire("COMBAT_LOG_EVENT_UNFILTERED")
+		eq(warned("Prowler is hiding near you: Prowl"), 1, "unseen, but heard in the combat log, once")
+		n = #st.notices
+		st.line = { 1, "SPELL_CAST_SUCCESS", false, "Player-1-ALLY", "Ally", 0x514, 0, "", nil, 0, 0, 1784, "Stealth", 1 }
+		env.fire("COMBAT_LOG_EVENT_UNFILTERED")
+		st.line = { 1, "SPELL_CAST_SUCCESS", false, "Player-1-MAGE", "Mage", 0x548, 0, "", nil, 0, 0, 133, "Fireball", 4 }
+		env.fire("COMBAT_LOG_EVENT_UNFILTERED")
+		st.line = { 1, "SPELL_CAST_SUCCESS", false, "Creature-0-1-1-1-5-1", "Cat", 0xa48, 0, "", nil, 0, 0, 5215, "Prowl", 1 }
+		env.fire("COMBAT_LOG_EVENT_UNFILTERED")
+		eq(#st.notices, n, "our own faction's, another spell and a beast's prowl: nothing")
+	end
 	env.noErrors()
 end
 print("sim: all passed")

@@ -384,7 +384,6 @@ local function buildHud()
 	icon:SetSize(15, 15)
 	icon:SetPoint("TOPLEFT", 8, -6)
 	icon:SetTexture(ns.LOGO)
-	icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 	local name = Kit.text(body, 11.5, GOLD)
 	name:SetPoint("LEFT", icon, "RIGHT", 6, 0)
 	name:SetText(ns.TITLE)
@@ -789,6 +788,10 @@ local function buildSettings(page)
 		function() ns.EditMode.updateShown() end)
 	check("hideInCombat", "Savaşta gizle (saat ikonu da gizlenir)", "Hide in combat (the clock too)", function() ns.EditMode.updateShown() end)
 	check("newAfterBreak", "Yarım saatten uzun aradan sonra yeni oturum başlat", "Start a new session after a break of more than half an hour")
+
+	check("warnTarget", "Karşı taraftan biri seni hedef alınca uyar", "Warn when a player of the other faction targets you")
+	check("warnStealth", "Yakınında gizlenen düşmanı haber ver", "Warn about an enemy hiding near you")
+	check("warnSound", "Uyarılarda ses çal", "Play a sound with the warnings")
 
 	y = y + 10
 	local head = Kit.text(page, 11.5, GOLD)

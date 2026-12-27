@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.VERSION = "0.1.0"
 ns.TITLE = "Now Forever"
-ns.LOGO = "Interface\\Icons\\INV_Misc_PocketWatch_01"
+ns.LOGO = "Interface\\AddOns\\NowForever\\Media\\Logo"
 ns.MAX_SESSIONS = 50      -- older sessions kept for each character
 ns.BREAK_SECONDS = 1800   -- away longer than this: a new session (when the setting is on)
 
@@ -49,6 +49,9 @@ ns.DEFAULTS = {
 	withLoot = false,        -- the money column counts the vendor value of the loot too
 	hideInDungeon = true,    -- only where Dungeon Book Forever shows its own window
 	newAfterBreak = true,
+	warnTarget = true,       -- a player of the other faction takes us as the target (Alert.lua)
+	warnStealth = true,      -- one hides near us
+	warnSound = true,
 	editPlaces = {},
 	rares = {},              -- [npcID] = { name, level, elite, display }: rares met before
 }

@@ -38,12 +38,15 @@ end
 local function has(flags, flag) return type(flags) == "number" and flags % (2 * flag) >= flag end
 
 function Wanted.list() return ns.charDb.wanted end
+function Wanted.isHostilePlayer(flags) return has(flags, PLAYER_FLAG) and has(flags, HOSTILE_FLAG) end
 
 local function find(name)
 	for i, e in ipairs(ns.charDb.wanted) do
 		if e.name == name then return e, i end
 	end
 end
+
+Wanted.find = find
 
 function Wanted.remove(entry)
 	for i, e in ipairs(ns.charDb.wanted) do
@@ -110,6 +113,8 @@ local function learnGUID(guid, full)
 	return p
 end
 
+Wanted.learn, Wanted.learnGUID, Wanted.plates = learn, learnGUID, P.plates
+
 -- true, false, or nil when it cannot be told
 local function isEnemy(p)
 	local mine = ask(UnitFactionGroup, "player")
@@ -117,6 +122,8 @@ local function isEnemy(p)
 	if not mine or not side or side == "Neutral" then return nil end
 	return side ~= mine
 end
+
+Wanted.isEnemy = isEnemy
 
 -- A player who hurt us and whose faction is not known is an enemy, unless it was a duel
 local function mayList(p)
@@ -133,6 +140,8 @@ local function inBattleground()
 	local ok, _, kind = pcall(IsInInstance)
 	return ok and (kind == "pvp" or kind == "arena")
 end
+
+Wanted.inBattleground = inBattleground
 
 local function attacked(p, sure, fight)
 	if inBattleground() then return end -- everybody attacks everybody there
@@ -160,7 +169,7 @@ local combatInfo
 
 local function onCombatLog()
 	local ok, _, what, _, guid, name, flags, _, to, _, _, _, _, _, _, aura = pcall(combatInfo)
-	if not ok or not (has(flags, PLAYER_FLAG) and has(flags, HOSTILE_FLAG)) or type(name) ~= "string" then return end
+	if not ok or not Wanted.isHostilePlayer(flags) or type(name) ~= "string" then return end
 	if to == nil or guid == to or (to ~= P.me and to ~= ask(UnitGUID, "pet")) then return end
 	if what:find("^DAMAGE_SHIELD") then return end -- we hit their thorns
 	if what:find("_DAMAGE$") or what:find("_MISSED$") or what:find("_DRAIN$") or what:find("_LEECH$")
@@ -269,6 +278,9 @@ local function readRecap(silent)
 	end
 	return true
 end
+
+-- Classic Era's combat log reader, or nil
+function Wanted.combatLog() return combatInfo end
 
 -- Is the game's own damage meter there to say who hit us? nil where the combat log does
 function Wanted.meterOn()

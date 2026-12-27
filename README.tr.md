@@ -1,3 +1,5 @@
+<p align="center"><img src="media/NowForever_logo-400.png" width="320" alt="Now Forever"></p>
+
 # Now Forever
 
 Sürüm 0.1.0 (yayınlanmadı)
@@ -10,6 +12,8 @@ Bu oturumda ne kazandım? **WoW Forever** (1.60) ve **Classic Era** (1.15) açı
 - **Toplananlar**: bitki, maden ve taş, deri, balık, kumaş, reagent; ikon ve sayı olarak.
 - **Arananlar (Wanted)**: sana saldıran karşı taraf oyuncusu; sınıfı, ırkı, seviyesi, yeri, zamanı ve kaç kez saldırdığıyla
   listeye girer. Yeni oturum listeyi silmez; her kayıt elle çıkarılabilir.
+- **Uyarılar**: karşı taraftan biri seni hedef alınca ve biri yakınında gizlenince (Stealth, Prowl, Vanish, Shadowmeld,
+  görünmezlik iksirleri). Ekranda, sohbette ve sesle; her biri ayardan kapanır.
 - **Biten görevler**, verdikleri XP ve parayla.
 - **Oturumlar**: yuvarlak ok istediğin an yenisini başlatır. `/reload` bir şeyi değiştirmez; yarım saatten uzun aradan sonra
   yenisi kendiliğinden başlar (ayardan kapanır). Her karakterin son 50 oturumu listede durur.
@@ -43,11 +47,16 @@ Era**'da savaş kaydı okunur: sana ya da hayvanına gelen her vuruş, ıska ve 
 Yakınında olmak ya da yalnızca seni hedef almak kimseyi listeye sokmaz. Önce senin saldırdığın ve karşılık veren de listeye girer;
 savaş alanlarında kimse yazılmaz. Kendi tarafınla düello sayılmaz.
 
+Uyarılar senin görebileceğini görür. "Seni hedef aldı" için düşmanın isim plakası ekranda olmalı (düşman isim plakalarını aç),
+ya da düşman senin hedefin, odağın ya da farenin altında olmalı. Gizlenen düşman **Classic Era**'da savaş kaydından duyulur:
+görünsün görünmesin, kaydın yettiği uzaklıkta. **WoW Forever**'da yalnızca zaten seçebildiğin düşman, üstündeki etkiden yakalanır;
+hiç göremediğin bir rogue'u addon da göremez. Savaş alanlarında, güvenli bölgelerde ve ölüyken uyarı gelmez.
+
 ## Testler
 
 `cd tools/test; npm install; npm test`: söz dizimi, kurallar ve iki istemcide sahte oyun. Mantığı sınar, görünüşü değil.
 
 ## Emeği geçenler
 
-[LibEditMode](https://github.com/p3lim-wow/LibEditMode), Adrian L Lange; değiştirilmeden, lisansıyla. Çizilen her şey oyunun kendi
-görselidir. World of Warcraft Blizzard Entertainment'ındır.
+[LibEditMode](https://github.com/p3lim-wow/LibEditMode), Adrian L Lange; değiştirilmeden, lisansıyla. Oyunda çizilen her şey oyunun kendi
+görselidir; logo bizimdir. World of Warcraft Blizzard Entertainment'ındır.

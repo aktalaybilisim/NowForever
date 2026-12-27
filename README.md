@@ -1,3 +1,5 @@
+<p align="center"><img src="media/NowForever_logo-400.png" width="320" alt="Now Forever"></p>
+
 # Now Forever
 
 Version 0.1.0 (not released)
@@ -10,6 +12,8 @@ What did I earn this session? A small window for the open world of **WoW Forever
 - **Gathered**: herbs, ore and stone, leather, fish, cloth and reagents, as icons with a count.
 - **Wanted**: a player of the other faction who attacks you goes on a list, with class, race, level, place, time and how often.
   A new session does not empty it; each entry can be removed by hand.
+- **Warnings**: when a player of the other faction takes you as the target, and when one hides near you (Stealth, Prowl,
+  Vanish, Shadowmeld, invisibility potions). On the screen, in the chat and with a sound; each can be switched off.
 - **Quests** finished, with the XP and money they gave.
 - **Sessions**: the round arrow starts a new one at any time. `/reload` changes nothing, and after a break of more than half an
   hour a new one starts by itself (a setting). The last 50 of each character are kept in a list.
@@ -43,6 +47,11 @@ is listed as "not certain". On **Classic Era** the combat log is read: every blo
 an enemy's pet alone. Being near you or only targeting you never lists anybody. Somebody you attacked first and who hits back is
 listed too, and nobody is in a battleground. Duels with your own faction are left out.
 
+The warnings see what you could see yourself. "Targets you" needs the enemy's nameplate on the screen (turn enemy nameplates
+on), or the enemy as your target, focus or under your mouse. A hidden enemy is heard in the combat log on **Classic Era**, seen
+or not, as far as the combat log reaches. On **WoW Forever** only one you can already make out is caught, by the buff on it: a
+rogue you cannot see at all stays unseen for the addon too. No warnings in battlegrounds and sanctuaries, or while you are dead.
+
 ## Tests
 
 `cd tools/test; npm install; npm test`: a syntax check, the rules, and a run in a fake game on both clients. They check the
@@ -51,4 +60,4 @@ logic, not the look.
 ## Credits
 
 [LibEditMode](https://github.com/p3lim-wow/LibEditMode) by Adrian L Lange, shipped unmodified with its license. Everything drawn
-is the game's own art. World of Warcraft belongs to Blizzard Entertainment.
+in the game is the game's own art; the logo is ours. World of Warcraft belongs to Blizzard Entertainment.
