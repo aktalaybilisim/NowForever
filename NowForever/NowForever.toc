@@ -1,0 +1,26 @@
+## Interface: 16001, 11509
+## Title: Now Forever
+## Notes: What did I earn this session? Time, XP, money, rares killed and their drops, everything gathered.
+## Notes-trTR: Bu oturumda ne kazandım? Süre, XP, para, kesilen nadirler ve düşürdükleri, toplanan her şey.
+## Version: 0.1.0
+## Author: aktalaybilisim
+## SavedVariables: NowForeverDB
+## SavedVariablesPerCharacter: NowForeverCharDB
+## OptionalDeps: DungeonBookForever
+## IconTexture: Interface\Icons\INV_Misc_PocketWatch_01
+## AddonCompartmentFunc: NowForever_OnAddonCompartmentClick
+## X-License: All Rights Reserved
+
+libs\LibEditMode\namespaced.lua
+libs\LibEditMode\embed.xml
+
+Data.lua
+Parser.lua
+Core.lua
+Tracker.lua
+Wanted.lua
+Kit.lua
+UI.lua
+Snap.lua
+EditMode.lua
+MinimapButton.lua

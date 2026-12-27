@@ -1,0 +1,13 @@
+{
+  "name": "NowForever-tests",
+  "private": true,
+  "description": "Lua 5.1 syntax check of NowForever, unit tests and a fake-game run (fengari = Lua 5.3 in JS)",
+  "scripts": {
+    "test": "node check.js ../../NowForever && node sim.js ../../NowForever",
+    "globals": "node globals.js ../../NowForever"
+  },
+  "dependencies": {
+    "fengari": "^0.1.5",
+    "luaparse": "^0.3.1"
+  }
+}
