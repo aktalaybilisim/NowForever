@@ -1,5 +1,5 @@
 local ADDON, ns = ...
-local ask = ns.ask
+local ask, L = ns.ask, ns.L
 
 -- The Wanted list: players of the other faction who attacked us. It is kept for the character, apart from the sessions.
 -- Being near us, or having us as a target, is no attack. What counts as one:
@@ -27,7 +27,7 @@ local P = {
 
 local function now() return GetTime and GetTime() or 0 end
 local function epoch() return time and time() or 0 end
-local function clean(v) if v ~= nil and not ns.isSecret(v) then return v end end
+local function clean(v) if not ns.isSecret(v) and v ~= nil then return v end end -- hidden: not even compared with nil
 local function text(v) v = clean(v) if type(v) == "string" and v ~= "" then return v end end
 local function number(v) v = clean(v) if type(v) == "number" then return v end end
 local function second(fn, ...)
@@ -159,6 +159,38 @@ local function attacked(p, sure, fight)
 	e.last, e.sure = at, sure or e.sure or false
 	e.zone, e.sub = ns.Tracker.place()
 	fill(e, p)
+	ns.Alert.seen(p.name) -- no news to the "Wanted nearby" warning
+	ns.UI.queue()
+end
+
+-- Lists the player of the other faction that `unit` is, with no attack. Says in the chat what came of it.
+function Wanted.add(unit)
+	local p = learn(unit)
+	if not p then
+		return ns.Print(L("Önce karşı taraftan bir oyuncuyu hedef al.", "Target a player of the other faction first."))
+	end
+	if isEnemy(p) ~= true then
+		return ns.Print(L(p.name .. " karşı taraftan değil.", p.name .. " is not of the other faction."))
+	end
+	if find(p.name) then
+		return ns.Print(L(p.name .. " zaten listede.", p.name .. " is on the list already."))
+	end
+	local list = ns.charDb.wanted
+	local e = { name = p.name, first = epoch(), last = 0, count = 0, sure = true, manual = true }
+	e.zone, e.sub = ns.Tracker.place()
+	fill(e, p)
+	table.insert(list, 1, e)
+	while #list > MOST do table.remove(list) end
+	ns.Alert.seen(p.name)
+	ns.Print(L(p.name .. " Arananlar listesine eklendi.", p.name .. " was added to the Wanted list."))
+	ns.UI.queue()
+	return e
+end
+
+-- A few words of the player's own about one of them; an empty one takes it away
+function Wanted.setNote(entry, note)
+	note = type(note) == "string" and note:gsub("|", ""):match("^%s*(.-)%s*$") or ""
+	entry.note = note ~= "" and note or nil
 	ns.UI.queue()
 end
 
@@ -189,10 +221,14 @@ local function readMeter(silent)
 	local fights = m and kind and ask(m.GetAvailableCombatSessions)
 	if type(fights) ~= "table" then return false end
 	local me, myName = ask(UnitGUID, "player"), ask(UnitName, "player")
+	local newest = 0
+	for _, f in ipairs(fights) do newest = math.max(newest, number(f.sessionID) or 0) end
 	local answered, last = false, P.meterLast
 	for _, f in ipairs(fights) do
 		local id = number(f.sessionID)
 		if id and id >= P.meterLast then
+			-- Until the meter was read once in full (a /reload in a fight), only the fight that has just ended is news
+			local quiet = silent or (not P.primed and id ~= newest)
 			local ok, source = pcall(m.GetCombatSessionSourceFromID, id, kind, me)
 			if not ok then return false end
 			if ns.isSecret(source) or (source and ns.isSecret(source.totalAmount)) then return nil end
@@ -200,7 +236,7 @@ local function readMeter(silent)
 			seen = seen or { [0] = 0 }
 			P.meter[id] = seen
 			local total = source and number(source.totalAmount) or 0
-			if total > seen[0] then answered, seen[0] = true, total end
+			if total > seen[0] then answered, seen[0] = answered or not quiet, total end
 			local took = {}
 			for _, spell in ipairs(source and clean(source.combatSpells) or {}) do
 				local d = clean(spell.combatSpellDetails)
@@ -220,7 +256,7 @@ local function readMeter(silent)
 			for name, t in pairs(took) do
 				if t.amount > (seen[name] or 0) then
 					seen[name] = t.amount
-					if not silent then
+					if not quiet then
 						local p = person(name, t.realm)
 						p.class = p.class or t.class
 						if mayList(p) then attacked(p, true, P.fight) end
@@ -231,7 +267,7 @@ local function readMeter(silent)
 		end
 	end
 	for id in pairs(P.meter) do if id < last then P.meter[id] = nil end end
-	P.meterLast = last
+	P.meterLast, P.primed = last, true
 	return answered
 end
 

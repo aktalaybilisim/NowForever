@@ -43,6 +43,7 @@ ns.DEFAULTS = {
 	hudShown = true,
 	hudCollapsed = false,    -- only its top row
 	hudIcon = false,         -- shrunk to the clock
+	hudItems = true,         -- it lists the gathered materials
 	hudScale = 1,
 	hudWhen = "always",
 	hideInCombat = false,
@@ -50,7 +51,10 @@ ns.DEFAULTS = {
 	hideInDungeon = true,    -- only where Dungeon Book Forever shows its own window
 	newAfterBreak = true,
 	warnTarget = true,       -- a player of the other faction takes us as the target (Alert.lua)
+	warnCast = true,         -- that one starts a spell
 	warnStealth = true,      -- one hides near us
+	warnWanted = true,       -- one of the Wanted list is seen near us
+	warnRare = true,         -- a rare comes into view
 	warnSound = true,
 	editPlaces = {},
 	rares = {},              -- [npcID] = { name, level, elite, display }: rares met before
@@ -59,6 +63,7 @@ ns.DEFAULTS = {
 ns.CHAR_DEFAULTS = {
 	sessions = {},           -- older ones, the newest first
 	wanted = {},             -- players who attacked us, the latest first (Wanted.lua)
+	fights = {},             -- the fights that hurt us, the latest first (Recap.lua)
 }
 
 -- What was gathered, in the order it is shown

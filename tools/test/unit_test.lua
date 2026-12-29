@@ -62,4 +62,7 @@ eq(P.number(123456), "123.5k", "many")
 eq(P.money(0):sub(1, 2), "0|", "nothing")
 eq(P.money(10203, true):find("Copper"), nil, "short: no copper beside gold")
 eq(P.mainZone({ zones = { A = 5, B = 9 } }), "B", "the main zone")
+local since = P.sinceReset({ { id = 1, n = 5, k = "herb", h = 5 }, { id = 2, n = 7, k = "ore", h = 3 }, { id = 3, n = 2, k = "fish" } })
+eq(#since .. "/" .. since[1].id .. "/" .. since[1].n .. "/" .. since[1].all .. "/" .. since[2].n .. "/" .. tostring(since[2].all),
+	"2/2/4/7/2/nil", "gathered since the list was emptied")
 print("unit: " .. n .. " checks passed")

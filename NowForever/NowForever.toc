@@ -6,10 +6,11 @@
 ## Author: aktalaybilisim
 ## SavedVariables: NowForeverDB
 ## SavedVariablesPerCharacter: NowForeverCharDB
-## OptionalDeps: DungeonBookForever
+## OptionalDeps: DungeonBookForever, PWuiForever
 ## IconTexture: Interface\AddOns\NowForever\Media\Logo
 ## AddonCompartmentFunc: NowForever_OnAddonCompartmentClick
 ## X-License: All Rights Reserved
+## X-Website: https://github.com/aktalaybilisim/NowForever
 
 libs\LibEditMode\namespaced.lua
 libs\LibEditMode\embed.xml
@@ -20,6 +21,7 @@ Core.lua
 Tracker.lua
 Wanted.lua
 Alert.lua
+Recap.lua
 Kit.lua
 UI.lua
 Snap.lua

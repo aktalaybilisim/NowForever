@@ -149,9 +149,19 @@ function Parser.sortGathered(list)
 	return out
 end
 
+-- What was gathered since the player emptied the list: an entry's `h` is how many it had then, `all` how many it has
+function Parser.sinceReset(list)
+	local out = {}
+	for _, g in ipairs(list or {}) do
+		local n = g.n - (g.h or 0)
+		if n > 0 then out[#out + 1] = { id = g.id, n = n, k = g.k, all = g.h and g.n or nil } end
+	end
+	return out
+end
+
 -- Nothing in it worth keeping
 function Parser.isEmpty(s)
-	return (s.xp or 0) == 0 and (s.looted or 0) == 0 and (s.questMoney or 0) == 0 and (s.vendor or 0) == 0
+	return (s.xp or 0) == 0 and (s.looted or 0) == 0 and (s.questMoney or 0) == 0 and (s.trade or 0) == 0 and (s.vendor or 0) == 0
 		and (s.quests or 0) == 0 and #(s.rares or {}) == 0 and #(s.gather or {}) == 0
 end
 

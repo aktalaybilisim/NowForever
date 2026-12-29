@@ -7,7 +7,7 @@ local GOLD, PARCH, MUTED, WHITE = Kit.GOLD, Kit.PARCH, Kit.MUTED, Kit.WHITE
 local UI = {}
 ns.UI = UI
 
-local HUD = { w = 280, pad = 10, head = 25, stats = 38, foot = 19 }
+local HUD = { w = 280, pad = 10, head = 25, stats = 38, items = 17, foot = 19 }
 local RARE, ITEM = 36, 26
 
 local hud, win
@@ -34,17 +34,21 @@ end
 
 local function clock(at) return date and date("%H:%M", at) or "" end
 local function day(at) return date and date("%Y-%m-%d %H:%M", at) or "" end
+-- For a row of a list, where the whole date does not fit beside the rest
+local function shortDay(at) return date and date("%m-%d %H:%M", at) or "" end
 
-local function coin(s) return (s.looted or 0) + (s.questMoney or 0) end
+local function coin(s) return (s.looted or 0) + (s.questMoney or 0) + (s.trade or 0) end
 local function shownMoney(s) return coin(s) + (ns.db.withLoot and s.vendor or 0) end
 
 -- ---------------------------------------------------------------------------------------------
 -- Tooltips
 
 local function timeTip(tip, s)
-	title(tip, L("Bu oturum", "This session"))
+	local running = s == Tracker.current()
+	title(tip, running and L("Bu oturum", "This session") or L("Süre", "Time"))
 	line(tip, "Süre", "Time", Parser.duration(Tracker.elapsed(s)))
 	line(tip, "Başladı", "Started", day(s.startedAt))
+	if not running and s.endedAt then line(tip, "Bitti", "Ended", day(s.endedAt)) end
 	local zone = Parser.mainZone(s)
 	if zone then line(tip, "En çok", "Mostly in", zone) end
 end
@@ -57,7 +61,7 @@ local function xpTip(tip, s)
 	line(tip, "Yaratık ve keşiften", "From kills and exploring", Parser.number(s.xp - s.questXP))
 	if s.levels > 0 then line(tip, "Seviye", "Levels", "+" .. s.levels, { 0.4, 0.95, 0.45 }) end
 	line(tip, "Saatte", "Per hour", Parser.number(Parser.perHour(s.xp, seconds)))
-	if Tracker.atMaxLevel() then return end
+	if s ~= Tracker.current() or Tracker.atMaxLevel() then return end -- the next level is the running session's
 	local missing = Tracker.missingXP()
 	if not missing then return end
 	line(tip, "Seviyeye kalan", "To the next level", Parser.number(missing))
@@ -65,11 +69,13 @@ local function xpTip(tip, s)
 	line(tip, "Bu hızla", "At this pace", left and Parser.duration(left) or "-")
 end
 
-local function moneyTip(tip, s)
+-- `plain`: without the small window's right click
+local function moneyTip(tip, s, plain)
 	local seconds = Tracker.elapsed(s)
 	title(tip, L("Para", "Money"))
 	line(tip, "Yerden toplanan", "Looted", Parser.money(s.looted))
 	line(tip, "Görevlerden", "From quests", Parser.money(s.questMoney))
+	if (s.trade or 0) > 0 then line(tip, "Takaslardan", "From trades", Parser.money(s.trade)) end
 	line(tip, "Ganimetin satıcı değeri", "Vendor value of the loot", Parser.money(s.vendor))
 	tip:AddLine(" ")
 	line(tip, "Saatte, para", "Per hour, coin", Parser.money(Parser.perHour(coin(s), seconds), true))
@@ -81,6 +87,7 @@ local function moneyTip(tip, s)
 		if s.purchases > 0 then line(tip, "Satıcıdan alınan", "Bought from vendors", Parser.money(s.purchases)) end
 		if s.other > 0 then line(tip, "Diğer (uçuş, eğitim, posta...)", "Other (flights, training, mail...)", Parser.money(s.other)) end
 	end
+	if plain then return end
 	tip:AddLine(" ")
 	tip:AddLine(T(ns.db.withLoot and L("Sağ tık: yalnız parayı göster", "Right click: show coin only")
 		or L("Sağ tık: ganimetin değerini de say", "Right click: count the loot's value too")), 0.1, 1, 0.1)
@@ -118,7 +125,8 @@ local function itemTip(tip, g)
 	tip:AddLine(T(name or ("#" .. g.id)), quality(q))
 	local kind = ns.KIND_NAME[g.k]
 	if kind then tip:AddLine(T(L(kind[1], kind[2])), 0.72, 0.70, 0.66) end
-	line(tip, "Bu oturumda", "This session", tostring(g.n))
+	if g.all then line(tip, "Sıfırlamadan beri", "Since the reset", tostring(g.n)) end
+	line(tip, "Bu oturumda", "This session", tostring(g.all or g.n))
 	local each = Tracker.price(g.id)
 	if each and each > 0 then line(tip, "Satıcı değeri", "Vendor value", Parser.money(each * g.n)) end
 end
@@ -145,8 +153,8 @@ local function cellTip(tip, cell)
 	else itemTip(tip, cell._entry) end
 end
 
--- A round picture in the minimap buttons' ring
-local function roundButton(parent)
+-- A round picture in the minimap buttons' ring. area: PWui's, for the ring (the screen's when not said)
+local function roundButton(parent, area)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetSize(RARE, RARE)
 	b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
@@ -161,12 +169,12 @@ local function roundButton(parent)
 	ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 	ring:SetSize(60, 60)
 	ring:SetPoint("TOPLEFT")
-	ring:SetVertexColor(0.92, 0.78, 0.42)
+	Kit.ring(ring, area or "hud")
 	return b
 end
 
-local function rareCell(parent)
-	local b = roundButton(parent)
+local function rareCell(parent, area)
+	local b = roundButton(parent, area)
 	b._more = Kit.text(b, 11, GOLD, "CENTER")
 	b._more:SetPoint("CENTER")
 	b._isRare = true
@@ -262,9 +270,9 @@ local function makeGrid(parent, width, o)
 	return grid
 end
 
-local function rareGrid(parent, width, center)
-	return makeGrid(parent, width, { make = rareCell, paint = paintRare, size = RARE, gap = 5, rows = 2, center = center,
-		perRow = math.floor((width + 5) / (RARE + 5)), dropOldest = true })
+local function rareGrid(parent, width, center, area)
+	return makeGrid(parent, width, { make = function(box) return rareCell(box, area) end, paint = paintRare, size = RARE, gap = 5,
+		rows = 2, center = center, perRow = math.floor((width + 5) / (RARE + 5)), dropOldest = true })
 end
 local function itemGrid(parent, width, center)
 	return makeGrid(parent, width, { make = itemCell, paint = paintItem, size = ITEM, gap = 5, rows = 3, center = center,
@@ -417,7 +425,7 @@ local function buildHud()
 		title(tip, ns.db.hudCollapsed and L("Hepsini göster", "Show everything") or L("Yalnız üst satır", "Top row only"))
 	end)
 
-	Kit.divider(body, -HUD.head)
+	Kit.divider(body, -HUD.head, "hud")
 	hud._time = column(0, 64, timeTip)
 	hud._xp = column(68, 76, xpTip)
 	hud._money = column(148, 112, moneyTip)
@@ -432,9 +440,39 @@ local function buildHud()
 	hud._rares = rareGrid(body, HUD.w - 2 * HUD.pad, true)
 	hud._items = itemGrid(body, HUD.w - 2 * HUD.pad, true)
 
+	-- The materials' own row: a word that hides them, and a button that empties their list and nothing else
+	local head = CreateFrame("Frame", nil, body)
+	head:SetHeight(HUD.items)
+	hud._itemsHead = head
+	local shown = Kit.link(head, 10, function(self)
+		ns.db.hudItems = not ns.db.hudItems
+		UI.update()
+		self:GetScript("OnEnter")(self)
+	end)
+	shown:SetPoint("LEFT", 0, 0)
+	shown._tip = function(self)
+		Kit.tip(self, function(tip)
+			title(tip, L("Toplananlar", "Gathered"))
+			tip:AddLine(T(ns.db.hudItems and L("Tıkla: listeyi gizle", "Click: hide the list")
+				or L("Tıkla: listeyi göster", "Click: show the list")), 0.1, 1, 0.1)
+		end)
+	end
+	hud._itemsShown = shown
+	local empty = Kit.resetButton(head, function()
+		GameTooltip:Hide()
+		Tracker.resetItems()
+	end, 15)
+	empty:SetPoint("RIGHT", -2, 0)
+	Kit.tipOn(empty, function(tip)
+		title(tip, L("Toplananları sıfırla", "Reset the gathered"))
+		note(tip, L("Yalnız bu listeyi boşaltır: süre, XP ve para saymaya devam eder. Oturumun kaydında hepsi durur.",
+			"Empties this list only: time, XP and money go on counting. The session's record keeps them all."))
+	end)
+	hud._itemsReset = empty
+
 	local foot = CreateFrame("Frame", nil, body)
 	foot:SetHeight(HUD.foot)
-	Kit.divider(foot, 0)
+	Kit.divider(foot, 0, "hud")
 	hud._foot = foot
 	hud._quests = Kit.link(foot, 10)
 	hud._quests:SetPoint("LEFT", 0, -2)
@@ -478,10 +516,21 @@ function UI.update()
 	local small = ns.db.hudCollapsed == true
 	Kit.paintRed(hud._fold, small and "expand" or "condense")
 	local y = HUD.head + HUD.stats + 2
-	for _, part in ipairs({ { hud._rares, s.rares }, { hud._items, Parser.sortGathered(s.gather) } }) do
-		local h = part[1].paint(small and {} or part[2], HUD.pad, y)
-		if h > 0 then y = y + h + 2 end
+	local h = hud._rares.paint(small and {} or s.rares, HUD.pad, y)
+	if h > 0 then y = y + h + 2 end
+	local items = small and {} or Tracker.shownItems(s)
+	hud._itemsHead:SetShown(#items > 0)
+	if #items > 0 then
+		local open = ns.db.hudItems ~= false
+		hud._itemsShown.say(L("Toplananlar (" .. #items .. ")", "Gathered (" .. #items .. ")"), open and PARCH or MUTED)
+		hud._itemsHead:ClearAllPoints()
+		hud._itemsHead:SetPoint("TOPLEFT", HUD.pad - 2, -y)
+		hud._itemsHead:SetPoint("TOPRIGHT", -(HUD.pad - 2), -y)
+		y = y + HUD.items
+		if not open then items = {} end
 	end
+	h = hud._items.paint(items, HUD.pad, y)
+	if h > 0 then y = y + h + 2 end
 	hud._foot:SetShown(not small)
 	if not small then
 		hud._quests.say(L("Görevler (" .. s.quests .. ")", "Quests (" .. s.quests .. ")"), s.quests > 0 and PARCH or MUTED)
@@ -503,7 +552,8 @@ function UI.queue()
 		queued = false
 		UI.update()
 		if not (win and win:IsVisible()) then return end
-		if win._page == "sessions" then UI.paintSessions() elseif win._page == "wanted" then UI.paintWanted() end
+		if win._page == "sessions" then UI.paintSessions() elseif win._page == "wanted" then UI.paintWanted()
+		elseif win._page == "recap" then UI.paintRecap() end
 	end)
 end
 
@@ -517,9 +567,31 @@ function UI.sessionChanged()
 end
 
 -- ---------------------------------------------------------------------------------------------
--- The big window: sessions, the Wanted list and settings
+-- The big window: sessions, the Wanted list, what happened and settings
 
-local WIN = { w = 590, h = 484, list = 232, row = 38, top = 58 }
+-- The window, and the inset the pages lie in (w, h): Kit.chrome leaves 12 at the sides, 86 above and 14 under it
+local WIN = { frameW = 614, frameH = 540, w = 590, h = 440, list = 232, row = 38, top = 12 }
+
+-- The session that is looked at: the chosen one, else the one that runs
+local function shownSession() return win._chosen or Tracker.current() end
+
+-- A number of the session, written as the small window writes it: the name, the number, and how fast it came
+local function tile(d, x, w, tip)
+	local b = CreateFrame("Button", nil, d)
+	b:SetSize(w, 50)
+	b:SetPoint("TOPLEFT", x, -46)
+	b._name = Kit.text(b, 10.5, MUTED)
+	b._name:SetPoint("TOPLEFT", 0, 0)
+	b._value = Kit.text(b, 15, WHITE)
+	b._value:SetPoint("TOPLEFT", 0, -15)
+	b._pace = Kit.text(b, 10.5, MUTED)
+	b._pace:SetPoint("TOPLEFT", 0, -36)
+	Kit.tipOn(b, function(tooltip)
+		local s = shownSession()
+		if s then tip(tooltip, s) end
+	end)
+	return b
+end
 
 local function buildSessions(page)
 	local scroll, child = Kit.scroll(page)
@@ -533,10 +605,21 @@ local function buildSessions(page)
 	d:SetPoint("TOPLEFT", 14 + WIN.list + 26, -WIN.top)
 	d:SetPoint("BOTTOMRIGHT", -16, 14)
 	local width = WIN.w - WIN.list - 14 - 26 - 16
-	d._head = Kit.text(d, 13, GOLD)
+	d._height = WIN.h - WIN.top - 14
+	d._head = Kit.text(d, 14, GOLD)
 	d._head:SetPoint("TOPLEFT")
+	d._when = Kit.text(d, 10.5, MUTED)
+	d._when:SetPoint("TOPLEFT", 0, -19)
+	for _, fs in ipairs({ d._head, d._when }) do
+		fs:SetWidth(width)
+		fs:SetWordWrap(false)
+	end
+	Kit.divider(d, -36)
+	d._time = tile(d, 0, 80, timeTip)
+	d._xp = tile(d, 84, 100, xpTip)
+	d._money = tile(d, 190, width - 190, function(tip, s) moneyTip(tip, s, true) end)
 	d._lines = {}
-	d._rares, d._items = rareGrid(d, width), itemGrid(d, width)
+	d._rares, d._items = rareGrid(d, width, nil, "windows"), itemGrid(d, width)
 	d._rareHead, d._itemHead = Kit.text(d, 11, GOLD), Kit.text(d, 11, GOLD)
 	d._delete = Kit.button(d, 104, 22, function()
 		local s = win._chosen
@@ -553,6 +636,7 @@ local function buildSessions(page)
 	page._detail = d
 end
 
+-- Where and how long above, when and what it brought under them
 local function sessionRow(page, i)
 	local r = page._rows[i]
 	if r then return r end
@@ -566,12 +650,14 @@ local function sessionRow(page, i)
 	r._mark:SetVertexColor(1, 0.82, 0.3, 0.55)
 	r:SetHighlightTexture(Kit.GLOW, "ADD")
 	r._top, r._bottom = Kit.text(r, 11.5, PARCH), Kit.text(r, 10.5, MUTED)
-	for _, fs in ipairs({ r._top, r._bottom }) do
-		fs:SetWidth(WIN.list - 12)
-		fs:SetWordWrap(false)
-	end
+	r._time, r._sum = Kit.text(r, 11.5, WHITE, "RIGHT"), Kit.text(r, 10.5, MUTED, "RIGHT")
+	r._top:SetWidth(WIN.list - 12 - 62)
+	r._top:SetWordWrap(false)
+	r._bottom:SetWordWrap(false)
 	r._top:SetPoint("TOPLEFT", 6, -5)
 	r._bottom:SetPoint("TOPLEFT", 6, -21)
+	r._time:SetPoint("TOPRIGHT", -6, -5)
+	r._sum:SetPoint("TOPRIGHT", -6, -21)
 	r:SetScript("OnClick", function(self)
 		win._chosen, win._sure = self._session, nil
 		UI.paintSessions()
@@ -580,9 +666,12 @@ local function sessionRow(page, i)
 	return r
 end
 
-local function sessionName(s)
-	local zone = Parser.mainZone(s)
-	return (s and s.startedAt and day(s.startedAt) or "") .. (zone and "  " .. zone or "")
+-- A session's two names: "This session" and where, or where and when (`short`: the date as a list's row has it)
+local function sessionNames(s, running, short)
+	local zone, at = Parser.mainZone(s), s.startedAt and (short and shortDay or day)(s.startedAt) or ""
+	if running then return L("Bu oturum", "This session"), zone or "" end
+	if zone then return zone, at end
+	return at, ""
 end
 
 function UI.paintSessions()
@@ -591,8 +680,13 @@ function UI.paintSessions()
 	for i = 0, #list do
 		local r, s = sessionRow(page, i + 1), list[i] or Tracker.current()
 		r._session = list[i] -- nil: the one that is running
-		r._top:SetText(T(i == 0 and L("Bu oturum", "This session") or sessionName(s)))
-		r._bottom:SetText(T(Parser.duration(Tracker.elapsed(s)) .. "  |  " .. Parser.number(s.xp) .. " XP  |  " .. Parser.money(coin(s), true)))
+		local top, bottom = sessionNames(s, i == 0, true)
+		r._top:SetText(T(top))
+		r._time:SetText(Parser.duration(Tracker.elapsed(s)))
+		r._sum:SetText(Parser.number(s.xp) .. " XP   " .. Parser.money(coin(s), true))
+		-- the lower line's left half gets what the numbers leave
+		r._bottom:SetWidth(math.max(40, WIN.list - 12 - math.ceil(Kit.width(r._sum)) - 8))
+		r._bottom:SetText(T(bottom))
 		r._mark:SetShown(win._chosen == list[i])
 		r:Show()
 	end
@@ -604,38 +698,56 @@ end
 
 function UI.paintDetail()
 	local d = win._sessions._detail
-	local s = win._chosen or Tracker.current()
+	local s = shownSession()
 	if not s then return end
 	local seconds = Tracker.elapsed(s)
-	d._head:SetText(T(win._chosen and sessionName(s) or L("Bu oturum", "This session")))
+	local head, when = sessionNames(s, not win._chosen)
+	d._head:SetText(T(head))
+	d._when:SetText(T(when))
+	-- the three numbers of the small window, each with its pace
+	d._time._name:SetText(T(L("Süre", "Time")))
+	d._time._value:SetText(Parser.duration(seconds))
+	local from = s.startedAt and clock(s.startedAt) or ""
+	d._time._pace:SetText(T(win._chosen and s.endedAt and from .. " - " .. clock(s.endedAt) or L("başladı ", "started ") .. from))
+	local hour = L(" / saat", " / hour")
+	d._xp._name:SetText(T("XP" .. (s.levels > 0 and "  (+" .. s.levels .. L(" seviye)", s.levels > 1 and " levels)" or " level)") or "")))
+	d._xp._value:SetText(Parser.number(s.xp))
+	d._xp._pace:SetText(T(Parser.number(Parser.perHour(s.xp, seconds)) .. hour))
+	d._money._name:SetText(T(ns.db.withLoot and L("Para + ganimet", "Money + loot") or L("Para", "Money")))
+	d._money._value:SetText(Parser.money(shownMoney(s), true))
+	d._money._pace:SetText(T(Parser.money(Parser.perHour(shownMoney(s), seconds), true) .. hour))
+	-- what the numbers above do not say
 	local rows = {
-		{ L("Süre", "Time"), Parser.duration(seconds) },
-		{ "XP", Parser.number(s.xp) .. (s.levels > 0 and "  (+" .. s.levels .. L(" seviye)", s.levels > 1 and " levels)" or " level)") or "") },
-		{ L("Saatte XP", "XP per hour"), Parser.number(Parser.perHour(s.xp, seconds)) },
 		{ L("Biten görevler", "Quests finished"), s.quests .. (s.questXP > 0 and "  (" .. Parser.number(s.questXP) .. " XP)" or "") },
-		{ L("Yerden toplanan para", "Money looted"), Parser.money(s.looted) },
-		{ L("Görevlerden para", "Money from quests"), Parser.money(s.questMoney) },
 		{ L("Ganimetin satıcı değeri", "Vendor value of the loot"), Parser.money(s.vendor) },
-		{ L("Saatte para (ganimetle)", "Gold per hour (with loot)"), Parser.money(Parser.perHour(coin(s) + s.vendor, seconds), true) },
 		{ L("Harcanan (kazançtan düşülmez)", "Spent (not taken off)"), Parser.money(s.repairs + s.purchases + s.other) },
 	}
-	local y = 22
+	local y = 106
 	for i, row in ipairs(rows) do
 		local l = d._lines[i]
 		if not l then
 			l = { Kit.text(d, 11, MUTED), Kit.text(d, 11, WHITE, "RIGHT") }
 			d._lines[i] = l
 		end
+		l[1]:ClearAllPoints()
+		l[2]:ClearAllPoints()
 		l[1]:SetPoint("TOPLEFT", 0, -y)
 		l[2]:SetPoint("TOPRIGHT", 0, -y)
 		l[1]:SetText(T(row[1]))
 		l[2]:SetText(T(row[2]))
-		y = y + 16
+		l[1]:Show()
+		l[2]:Show()
+		y = y + 17
 	end
-	y = y + 8
+	for i = #rows + 1, #d._lines do
+		d._lines[i][1]:Hide()
+		d._lines[i][2]:Hide()
+	end
+	y = y + 10
 	local function part(head, grid, list, text)
 		head:SetShown(#list > 0)
 		if #list > 0 then
+			head:ClearAllPoints()
 			head:SetPoint("TOPLEFT", 0, -y)
 			head:SetText(T(text .. " (" .. #list .. ")"))
 			y = y + 17
@@ -664,36 +776,76 @@ local function whoIs(e)
 	return table.concat(parts, " ")
 end
 
-local function attacks(e) return L(e.count .. " saldırı", e.count .. (e.count == 1 and " attack" or " attacks")) end
+local function attacks(e)
+	if e.count == 0 then return L("elle eklendi", "added by hand") end
+	return L(e.count .. " saldırı", e.count .. (e.count == 1 and " attack" or " attacks"))
+end
 
 local function wantedTip(tip, row)
 	local e = row._entry
 	title(tip, e.name .. (e.realm and "-" .. e.realm or ""))
 	local who = whoIs(e)
 	if who ~= "" then tip:AddLine(T(who), 0.55, 0.86, 1) end
-	line(tip, "Saldırı", "Attacks", tostring(e.count))
-	line(tip, "Son saldırı", "Last attack", day(e.last))
+	if e.note then tip:AddLine(T(e.note), 1, 1, 1, true) end
+	if e.count > 0 then
+		line(tip, "Saldırı", "Attacks", tostring(e.count))
+		line(tip, "Son saldırı", "Last attack", day(e.last))
+	end
 	if e.zone then line(tip, "Yer", "Place", e.sub and (e.sub .. ", " .. e.zone) or e.zone) end
-	line(tip, "İlk saldırı", "First attack", day(e.first))
+	if e.manual then line(tip, "Eklendi", "Added", day(e.first)) else line(tip, "İlk saldırı", "First attack", day(e.first)) end
 	if not e.sure then
 		tip:AddLine(" ")
 		note(tip, L("Kesin değil: hasar alırken seni hedef almıştı ve savaştaydı, ama oyun kimin vurduğunu söylemedi.",
 			"Not certain: this player was fighting and had you as the target while you were being hit, but the game did not say who hit you."))
 	end
+	tip:AddLine(" ")
+	note(tip, L("Tıkla: not yaz (Enter kaydeder)", "Click: write a note (Enter keeps it)"))
 end
 
 local function buildWanted(page)
 	local scroll, child = Kit.scroll(page)
 	scroll:SetPoint("TOPLEFT", 14, -WIN.top)
-	scroll:SetPoint("BOTTOMRIGHT", -32, 58)
+	scroll:SetPoint("BOTTOMRIGHT", -32, 64)
 	child:SetSize(WIN.w - 46, 1)
 	page._scroll, page._child, page._rows = scroll, child, {}
 	page._empty = Kit.text(page, 12, MUTED, "CENTER")
 	page._empty:SetPoint("TOP", 0, -WIN.top - 60)
 	page._note = Kit.text(page, 10.5, MUTED)
 	page._note:SetPoint("BOTTOMLEFT", 18, 16)
-	page._note:SetWidth(WIN.w - 36)
+	page._note:SetWidth(WIN.w - 36 - 124)
 	page._note:SetSpacing(2)
+	page._add = Kit.button(page, 108, 22, function() ns.Wanted.add("target") end)
+	page._add:SetPoint("BOTTOMRIGHT", -18, 20)
+	fixed(function() page._add.say(L("Hedefi ekle", "Add target")) end)
+end
+
+-- One box for the notes, laid over the row that was clicked
+local function editNote(page, row)
+	local box = page._box
+	if not box then
+		local ok, made = pcall(CreateFrame, "EditBox", nil, page._child, "InputBoxTemplate")
+		if not ok or not made then return end
+		box = made
+		box:Hide()
+		box:SetAutoFocus(false)
+		box:SetSize(214, 18)
+		box:SetMaxLetters(60)
+		box:SetScript("OnEnterPressed", function(self)
+			local e = self._entry
+			self:Hide()
+			if e then ns.Wanted.setNote(e, self:GetText()) end
+		end)
+		box:SetScript("OnEscapePressed", function(self) self:Hide() end)
+		box:SetScript("OnEditFocusLost", function(self) self:Hide() end)
+		box:SetScript("OnHide", function() UI.queue() end) -- the row's own words come back
+		page._box = box
+	end
+	box._entry = row._entry
+	box:SetFrameLevel((row:GetFrameLevel() or 0) + 3) -- above every row, the ones made later too
+	box:SetText(row._entry.note or "")
+	box:Show()
+	box:SetFocus()
+	UI.paintWanted() -- lays it over its row
 end
 
 local function wantedRow(page, i)
@@ -709,7 +861,7 @@ local function wantedRow(page, i)
 	r._icon:SetPoint("LEFT", 4, 0)
 	r._name, r._who = Kit.text(r, 12.5, PARCH), Kit.text(r, 10.5, MUTED)
 	r._count, r._when = Kit.text(r, 11, WHITE), Kit.text(r, 10.5, MUTED)
-	for k, at in pairs({ _name = { 40, -5, 220 }, _who = { 40, -21, 220 }, _count = { 268, -5, 180 }, _when = { 268, -21, 180 } }) do
+	for k, at in pairs({ _name = { 40, -5, 190 }, _who = { 40, -21, 190 }, _count = { 238, -5, 210 }, _when = { 238, -21, 210 } }) do
 		r[k]:SetPoint("TOPLEFT", at[1], at[2])
 		r[k]:SetWidth(at[3])
 		r[k]:SetWordWrap(false)
@@ -723,6 +875,7 @@ local function wantedRow(page, i)
 		ns.Wanted.remove(r._entry)
 	end)
 	r._remove:SetPoint("RIGHT", -10, 0)
+	r:SetScript("OnClick", function(self) editNote(page, self) end)
 	Kit.tipOn(r, wantedTip)
 	page._rows[i] = r
 	return r
@@ -730,9 +883,12 @@ end
 
 function UI.paintWanted()
 	local page, list = win._wanted, ns.Wanted.list()
+	local box = page._box and page._box:IsShown() and page._box or nil
+	local boxRow
 	for i, e in ipairs(list) do
 		local r = wantedRow(page, i)
 		r._entry = e
+		if box and box._entry == e then boxRow = r end
 		local at = e.class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[e.class]
 		if at then
 			r._icon:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
@@ -743,14 +899,22 @@ function UI.paintWanted()
 		end
 		local c = e.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class]
 		r._name:SetTextColor(c and c.r or PARCH[1], c and c.g or PARCH[2], c and c.b or PARCH[3])
-		r._name:SetText(e.name) -- a player's name as it is
-		r._who:SetText(T(whoIs(e)))
+		Kit.say(r._name, e.name) -- a player's name as it is, in its own alphabet
+		local who = whoIs(e)
+		Kit.say(r._who, T(who .. (e.note and (who ~= "" and "  " or "") .. "|cffffd100" .. e.note .. "|r" or "")))
 		r._count:SetText(T(attacks(e) .. (e.sure and "" or L("  (kesin değil)", "  (not certain)"))))
-		r._when:SetText(T(day(e.last) .. (e.zone and "  " .. e.zone or "")))
+		r._when:SetText(T(shortDay(e.last > 0 and e.last or e.first) .. (e.zone and "  " .. e.zone or "")))
 		r._remove.say(win._sure == e and L("Emin misin?", "Sure?") or L("Çıkar", "Remove"))
 		r:Show()
 	end
 	for i = #list + 1, #page._rows do page._rows[i]:Hide() end
+	if boxRow then -- the note being written stays with its player, wherever the row went
+		box:ClearAllPoints()
+		box:SetPoint("TOPLEFT", boxRow, "TOPLEFT", 46, -19)
+		boxRow._who:SetText("")
+	elseif box then
+		box:Hide()
+	end
 	page._child:SetHeight(math.max(1, #list * WIN.row))
 	page._scroll.sync()
 	page._empty:SetShown(#list == 0)
@@ -764,6 +928,265 @@ function UI.paintWanted()
 			"The game's damage meter is off, so attackers are mostly guessed. To be certain, turn it on: Options > Advanced Options > Damage Meter.")))
 end
 
+-- What happened to us (Recap.lua): one fight at a time, each line drawn as the game's own Death Recap draws a blow
+
+local BLOOD, BLOOD_BRIGHT, GREY = { 0.9, 0.12, 0.1 }, { 1, 0.1, 0.08 }, { 0.6, 0.6, 0.6 }
+local RECAP = { pad = 22, col = 400, top = 68, row = 32, gap = 2, words = 156 }
+local SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
+local CLASS_ART = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
+local WORLD_ICON = { DROWNING = "Spell_Shadow_DemonBreath", FALLING = "Spell_Magic_FeatherFall", FIRE = "Spell_Fire_Fire", LAVA = "Spell_Fire_Fire",
+	SLIME = "INV_Misc_Slime_01" }
+
+-- Its name and colour: a player in the colour of the class
+local function attacker(a)
+	local c = a.kind == "player" and a.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[a.class]
+	return a.name ~= "" and a.name or L("Bilinmeyen", "Unknown"), c and { c.r, c.g, c.b } or (a.kind == "player" and WHITE or PARCH)
+end
+
+-- What it is and its share of the damage: "Rogue, 61%"
+local function attackerLine(a, total)
+	local what = a.kind == "player" and (className(a.class) or L("Oyuncu", "Player")) or a.kind == "pet" and L("Hayvan", "Pet")
+		or a.kind == "mob" and L("Yaratık", "Creature") or nil
+	local share = total > 0 and math.floor(a.amount / total * 100 + 0.5) or nil
+	local percent = share and L("%" .. share, share .. "%") or nil
+	return what and percent and what .. ", " .. percent or what or percent or ""
+end
+
+-- Its picture: the class of a player, one picture each for pets, creatures and the world
+local function attackerIcon(a)
+	local at = a.kind == "player" and a.class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[a.class]
+	if at then return CLASS_ART, at end
+	return "Interface\\Icons\\" .. (a.kind == "player" and "INV_Misc_QuestionMark" or a.kind == "pet" and "Ability_Hunter_BeastCall"
+		or a.kind == "mob" and "INV_Misc_MonsterClaw_04" or "Ability_Creature_Cursed_05")
+end
+
+-- The picture of a blow: its spell's, and the game's own for a swing or for what the world did
+local function blowIcon(b)
+	if b.world then return "Interface\\Icons\\" .. (WORLD_ICON[b.world] or "Ability_Creature_Cursed_05") end
+	local swing = b.swing or b.spell == (ACTION_SWING or "Melee") -- (a fight kept before blows said what they were)
+	local consts = Constants and Constants.DeathRecapConsts
+	-- by its number; a blow kept without one by its name, which the game knows only for our own spells
+	local icon = ns.ask(C_Spell and C_Spell.GetSpellTexture or GetSpellTexture, swing and (consts and consts.SWING_DAMAGE_SPELL_ID or 6603) or b.id or b.spell)
+	return icon or "Interface\\Icons\\" .. (swing and "Ability_MeleeDamage" or "INV_Misc_QuestionMark")
+end
+
+-- A death the game told nothing of: no sum to show
+local function unknown(f) return f.partial and #(f.last or {}) == 0 end
+
+-- The game's own arrow, to the left or to the right
+local function arrow(parent, back, onClick, tr, en)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(22, 22)
+	b._art = b:CreateTexture(nil, "ARTWORK")
+	b._art:SetAllPoints(b)
+	b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+	b:SetScript("OnClick", onClick)
+	Kit.tipOn(b, function(tip) title(tip, L(tr, en)) end)
+	function b.paint(on)
+		local atlas, file = back and "common-icon-backarrow" or "common-icon-forwardarrow", back and "Prev" or "Next"
+		Kit.art(b._art, atlas .. (on and "" or "-disable"), "Interface\\Buttons\\UI-SpellbookIcon-" .. file .. "Page-" .. (on and "Up" or "Disabled"))
+		b:SetEnabled(on)
+	end
+	return b
+end
+
+local function buildRecap(page)
+	local d = CreateFrame("Frame", nil, page)
+	d:SetPoint("TOPLEFT", RECAP.pad, -WIN.top)
+	d:SetPoint("BOTTOMRIGHT", -RECAP.pad, 14)
+	d._width, d._height = WIN.w - 2 * RECAP.pad, WIN.h - WIN.top - 14
+	local function step(by) -- to an older fight (1) or a newer one (-1)
+		local list, at = ns.Recap.list(), 1
+		for i, one in ipairs(list) do if one == win._fight then at = i end end
+		local to = math.max(1, math.min(#list, at + by))
+		win._fight = to > 1 and list[to] or nil -- nil: the latest, whichever it is by then
+		UI.paintRecap()
+	end
+	d._older = arrow(d, true, function() step(1) end, "Daha eski savaş", "An older fight")
+	d._newer = arrow(d, false, function() step(-1) end, "Daha yeni savaş", "A newer fight")
+	d._older:SetPoint("TOPLEFT")
+	d._newer:SetPoint("TOPRIGHT")
+	d._title = Kit.text(d, 13, GOLD, "CENTER")
+	d._title:SetPoint("TOP", 0, -4)
+	d._title:SetWidth(d._width - 150)
+	d._title:SetWordWrap(false)
+	d._count = Kit.text(d, 10.5, MUTED, "RIGHT")
+	d._count:SetPoint("RIGHT", d._newer, "LEFT", -6, 0)
+	d._summary = Kit.text(d, 11.5, PARCH, "CENTER")
+	d._summary:SetPoint("TOP", 0, -26)
+	d._summary:SetWidth(d._width)
+	d._summary:SetWordWrap(false)
+	-- Which list is shown: what killed us, or who hit us
+	local function tab(view)
+		return Kit.link(d, 11.5, function()
+			win._view = view
+			UI.paintRecap()
+		end)
+	end
+	d._tabBlows, d._tabBy = tab("blows"), tab("by")
+	local scroll, child = Kit.scroll(d)
+	scroll:SetPoint("TOPLEFT", (d._width - RECAP.col) / 2, -RECAP.top)
+	scroll:SetSize(RECAP.col, d._height - RECAP.top)
+	child:SetSize(RECAP.col, 1)
+	d._scroll, d._child, d._rows = scroll, child, {}
+	d._none = Kit.text(d, 11.5, MUTED, "CENTER")
+	d._none:SetPoint("TOP", 0, -RECAP.top - 30)
+	d._none:SetWidth(RECAP.col)
+	page._detail = d
+	page._empty = Kit.text(page, 12, MUTED, "CENTER")
+	page._empty:SetPoint("TOP", 0, -WIN.top - 60)
+	page._empty:SetWidth(WIN.w - 120)
+	page._empty:SetSpacing(3)
+	page._note = Kit.text(page, 10.5, MUTED) -- said when the game's damage meter is off
+	page._note:SetPoint("BOTTOMLEFT", d, "BOTTOMLEFT")
+	page._note:SetWidth(d._width)
+	page._note:SetSpacing(2)
+end
+
+-- A line as the Death Recap draws one: the damage in red, a picture, a name, and a smaller line under the name
+local function recapRow(d, i)
+	local r = d._rows[i]
+	if r then return r end
+	r = CreateFrame("Button", nil, d._child)
+	r:SetSize(RECAP.col, RECAP.row)
+	r:SetPoint("TOPLEFT", 0, -(i - 1) * (RECAP.row + RECAP.gap))
+	r:SetHighlightTexture(Kit.GLOW, "ADD")
+	r._tomb = r:CreateTexture(nil, "ARTWORK") -- on the blow that killed
+	r._tomb:SetPoint("LEFT", 6, 0)
+	if Kit.art(r._tomb, "deathrecap-icon-tombstone", SKULL) then r._tomb:SetSize(15, 20) else r._tomb:SetSize(18, 18) end
+	r._amount, r._large = Kit.text(r, 12.5, BLOOD, "RIGHT"), Kit.text(r, 16, BLOOD_BRIGHT, "RIGHT") -- the large one: the hardest
+	for _, fs in ipairs({ r._amount, r._large }) do
+		fs:SetPoint("RIGHT", r, "LEFT", 104, 0)
+		fs:SetWidth(78)
+		fs:SetWordWrap(false)
+	end
+	r._icon = r:CreateTexture(nil, "ARTWORK")
+	r._icon:SetSize(28, 28)
+	r._icon:SetPoint("LEFT", 118, 0)
+	r._border = r:CreateTexture(nil, "OVERLAY")
+	r._border:SetSize(32, 32)
+	r._border:SetPoint("CENTER", r._icon)
+	r._border:SetShown(Kit.hasAtlas("deathrecap-iconborder") and Kit.art(r._border, "deathrecap-iconborder"))
+	r._name, r._sub = Kit.text(r, 12, GOLD), Kit.text(r, 10.5, GREY)
+	r._sub:SetPoint("TOPLEFT", RECAP.words, -18)
+	for _, fs in ipairs({ r._name, r._sub }) do
+		fs:SetWidth(RECAP.col - RECAP.words - 4)
+		fs:SetWordWrap(false)
+	end
+	r:SetScript("OnEnter", function(self)
+		local b = self._blow -- an attacker's line says all it knows
+		if not b then return end
+		Kit.tip(self, function(tip)
+			title(tip, b.spell or L("Bilinmeyen", "Unknown"))
+			if b.name then line(tip, "Vuran", "By", b.name) end
+			line(tip, "Hasar", "Damage", b.amount and Parser.number(b.amount) or "?")
+			if b.over then line(tip, "Fazlası", "Overkill", Parser.number(b.over)) end
+			note(tip, self._first and L("Seni öldüren vuruş.", "The blow that killed you.")
+				or ("%.1f"):format(b.ago or 0) .. L(" sn sonra öldün.", " s before you died."))
+		end)
+	end)
+	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	d._rows[i] = r
+	return r
+end
+
+-- Fills a line. `most`: the hardest of its list, written larger. `at`: where the picture is cut from, for a class
+local function fill(r, amount, most, icon, at, name, color, sub)
+	local text = amount and "-" .. Parser.number(amount) or "?"
+	r._amount:SetText(text)
+	r._large:SetText(text)
+	r._amount:SetShown(not most)
+	r._large:SetShown(most)
+	r._icon:SetTexture(icon)
+	if at then r._icon:SetTexCoord(at[1], at[2], at[3], at[4]) else r._icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
+	r._name:ClearAllPoints()
+	if sub == "" then r._name:SetPoint("LEFT", RECAP.words, 0) else r._name:SetPoint("TOPLEFT", RECAP.words, -3) end
+	Kit.say(r._name, T(name)) -- a player's name, or a spell's with its caster under it: in any alphabet
+	r._name:SetTextColor(color[1], color[2], color[3])
+	Kit.say(r._sub, T(sub))
+	r:Show()
+end
+
+function UI.paintRecap()
+	local page, list = win._recap, ns.Recap.list()
+	local d, at = page._detail, 1
+	for i, one in ipairs(list) do if one == win._fight then at = i end end
+	local f = list[at] -- the latest, until another is picked
+	local meter = ns.Recap.meterOn() -- nil: the combat log tells
+	page._empty:SetShown(#list == 0)
+	page._empty:SetText(T(L("Hasar aldığın savaşlar burada görünür: kim vurdu, ne kadar vurdu. Ölürsen ölmeden önceki son vuruşlar da yazılır.",
+		"The fights that hurt you show here: who hit you, and for how much. If you die, the last blows before it are listed too.")))
+	page._note:SetShown(meter == false)
+	page._note:SetText(T(L("Oyunun hasar ölçeri kapalı: yalnızca ölümler yazılır. Savaşları da görmek için aç: Seçenekler > Advanced Options > Damage Meter.",
+		"The game's damage meter is off: only deaths are listed. To see the fights too, turn it on: Options > Advanced Options > Damage Meter.")))
+	d:SetShown(f ~= nil)
+	if not f then return end
+
+	-- Which fight, and what it came to
+	d._older.paint(at < #list)
+	d._newer.paint(at > 1)
+	d._count:SetText((#list - at + 1) .. " / " .. #list)
+	local today = date and date("%Y-%m-%d", f.at) == date("%Y-%m-%d")
+	d._title:SetText(T((f.sub and f.sub .. ", " or "") .. (f.zone or L("Bilinmeyen yer", "Unknown place")) .. "  " .. (today and clock(f.at) or day(f.at))))
+	local sum = {}
+	if f.died then sum[#sum + 1] = "|T" .. SKULL .. ":14:14|t |cffff6152" .. L("Öldün", "You died") .. "|r" end
+	if not unknown(f) then
+		sum[#sum + 1] = Parser.number(f.total) .. L(" hasar", " damage") .. (f.partial and L(" (son vuruşlar)", " (the last blows)") or "")
+	end
+	if f.seconds and f.seconds > 0 then sum[#sum + 1] = Parser.duration(f.seconds) end
+	d._summary:SetText(T(table.concat(sum, "   |   ")))
+
+	-- One list at a time: after a death the last blows, and behind the other word who hit us
+	local moved = d._showing ~= f
+	if moved then d._showing, win._view = f, nil end
+	local view = f.died and (win._view or "blows") or "by"
+	if moved or d._view ~= view then d._scroll:SetVerticalScroll(0) end
+	d._view = view
+	d._tabBlows:SetShown(f.died == true)
+	d._tabBlows:ClearAllPoints()
+	d._tabBy:ClearAllPoints()
+	if f.died then
+		d._tabBlows:SetPoint("TOPRIGHT", d, "TOP", -14, -45)
+		d._tabBy:SetPoint("TOPLEFT", d, "TOP", 14, -45)
+	else
+		d._tabBy:SetPoint("TOP", d, "TOP", 0, -45)
+	end
+	d._tabBlows.say(L("Son vuruşlar", "The last blows"), view == "blows" and GOLD or MUTED)
+	d._tabBy.say(L("Saldıranlar", "Attackers") .. " (" .. #f.by .. ")", view == "by" and GOLD or MUTED)
+
+	local n = 0
+	if view == "blows" then -- the one that killed comes first, as in the game's own
+		local blows, hardest = f.last or {}, 1
+		for i, b in ipairs(blows) do
+			if (b.amount or 0) > (blows[hardest].amount or 0) then hardest = i end
+		end
+		for i, b in ipairs(blows) do
+			local r = recapRow(d, i)
+			r._blow, r._first = b, i == 1
+			r._tomb:SetShown(i == 1)
+			fill(r, b.amount, i == hardest, blowIcon(b), nil, b.spell or L("Bilinmeyen", "Unknown"), GOLD, b.name or "")
+		end
+		n = #blows
+	else
+		for i, a in ipairs(f.by) do
+			local r = recapRow(d, i)
+			r._blow = nil
+			r._tomb:Hide()
+			local icon, cut = attackerIcon(a)
+			local name, color = attacker(a)
+			fill(r, a.amount, i == 1, icon, cut, name, color, attackerLine(a, f.total))
+		end
+		n = #f.by
+	end
+	for i = n + 1, #d._rows do d._rows[i]:Hide() end
+	d._none:SetShown(n == 0)
+	d._none:SetText(T(view == "blows" and L("Oyun son vuruşları vermedi.", "The game gave no last blows.")
+		or L("Oyun kimin vurduğunu söylemedi.", "The game did not say who hit you.")))
+	d._child:SetHeight(math.max(1, n * (RECAP.row + RECAP.gap)))
+	d._scroll:SetHeight(d._height - RECAP.top - (meter == false and 36 or 0))
+	d._scroll.sync()
+end
+
 local LANGUAGES = { { nil, "Oyunun dili", "Game's language" }, { "en", "English", "English" }, { "tr", "Türkçe", "Türkçe" } }
 
 local function buildSettings(page)
@@ -775,7 +1198,7 @@ local function buildSettings(page)
 			ns.db[key] = on
 			if apply then apply(on) end
 		end)
-		cb:SetPoint("TOPLEFT", 20, -y)
+		cb:SetPoint("TOPLEFT", 15, -y)
 		cb._key = key
 		page._checks[#page._checks + 1] = cb
 		fixed(function() cb.say(L(tr, en)) end)
@@ -790,7 +1213,10 @@ local function buildSettings(page)
 	check("newAfterBreak", "Yarım saatten uzun aradan sonra yeni oturum başlat", "Start a new session after a break of more than half an hour")
 
 	check("warnTarget", "Karşı taraftan biri seni hedef alınca uyar", "Warn when a player of the other faction targets you")
+	check("warnCast", "Seni hedef alan düşman büyü yapmaya başlayınca uyar", "Warn when an enemy who targets you starts casting a spell")
 	check("warnStealth", "Yakınında gizlenen düşmanı haber ver", "Warn about an enemy hiding near you")
+	check("warnWanted", "Arananlar listesinden biri yakınında görününce uyar", "Warn when someone on the Wanted list is seen near you")
+	check("warnRare", "Bir nadir görününce haber ver", "Tell me when a rare comes into view")
 	check("warnSound", "Uyarılarda ses çal", "Play a sound with the warnings")
 
 	y = y + 10
@@ -825,55 +1251,101 @@ function UI.refreshSettings()
 	end
 end
 
-local PAGES = { { "sessions", "Oturumlar", "Sessions" }, { "wanted", "Arananlar", "Wanted" }, { "settings", "Ayarlar", "Settings" } }
+local PAGES = { { "sessions", "Oturumlar", "Sessions" }, { "wanted", "Arananlar", "Wanted" }, { "recap", "Bana ne oldu", "What happened" },
+	{ "settings", "Ayarlar", "Settings" } }
 
-local function showPage(name)
-	win._page, win._sure = name, nil
+-- A page came to the front
+local function entered(name)
+	win._page, win._sure, win._fight, win._view = name, nil, nil, nil -- the latest fight, until another is picked
+	if name == "sessions" then UI.paintSessions() elseif name == "wanted" then UI.paintWanted()
+	elseif name == "recap" then UI.paintRecap() else UI.refreshSettings() end
+end
+
+local function showPage(name) win._select(name) end
+
+-- The game's own tabs above the inset, as in the family's other windows
+local function gameTabs(inset)
+	local tabs = CreateFrame("Frame", nil, inset, "TabSystemTemplate")
+	tabs.tabTemplate = "TabSystemTopButtonTemplate"
+	-- never wider than the window (the game reads this when a tab is added)
+	tabs.maxTabWidth = math.floor((WIN.w - 18 - 8) / #PAGES) - (tabs.spacing or 1)
+	-- the game leaves a long word 5 px at each side ("What happened" touched its tab's edges): all four a little wider
+	tabs.minTabWidth = math.min(104, tabs.maxTabWidth)
+	TabSystemMixin.OnLoad(tabs)
+	tabs:SetPoint("BOTTOMLEFT", inset, "TOPLEFT", 18, 0)
+	inset.TabSystem = tabs
+	Mixin(inset, TabSystemOwnerMixin)
+	TabSystemOwnerMixin.OnLoad(inset)
+	inset:SetTabSystem(tabs)
+	local ids = {}
 	for _, p in ipairs(PAGES) do
-		win["_" .. p[1]]:SetShown(name == p[1])
-		win._tabs[p[1]].say(L(p[2], p[3]), name == p[1] and GOLD or MUTED)
+		local name = p[1]
+		ids[name] = inset:AddNamedTab(T(L(p[2], p[3])), win["_" .. name])
+		inset:SetTabCallback(ids[name], function() entered(name) end)
 	end
-	if name == "sessions" then UI.paintSessions() elseif name == "wanted" then UI.paintWanted() else UI.refreshSettings() end
+	win._select = function(name) inset:SetTab(ids[name]) end
+	-- Another language: the same tabs with new words (not the tab's Init, which would also unselect it)
+	win._retitle = function()
+		for _, p in ipairs(PAGES) do
+			local b, text = tabs:GetTabButton(ids[p[1]]), T(L(p[2], p[3]))
+			b.tabText = text
+			b.Text:SetWidth(0) -- its own width again, before the tab measures it
+			b:SetText(text)
+			b:UpdateTabWidth()
+		end
+		if tabs.MarkDirty then tabs:MarkDirty() end
+	end
+end
+
+-- Words as tabs, where the game's tabs are missing
+local function wordTabs(inset, top)
+	local words, before = {}, nil
+	for _, p in ipairs(PAGES) do
+		local name = p[1]
+		local b = Kit.link(top, 12, function() showPage(name) end)
+		if before then b:SetPoint("LEFT", before, "RIGHT", 14, 0) else b:SetPoint("BOTTOMLEFT", inset, "TOPLEFT", 4, 12) end
+		before, words[name] = b, b
+	end
+	win._tabs, win._retitle = words, nil
+	win._select = function(name)
+		for _, p in ipairs(PAGES) do
+			win["_" .. p[1]]:SetShown(name == p[1])
+			words[p[1]].say(L(p[2], p[3]), name == p[1] and GOLD or MUTED)
+		end
+		entered(name)
+	end
 end
 
 local function buildWindow()
 	win = Kit.frame("NowForeverFrame", UIParent)
 	win:Hide()
-	win:SetSize(WIN.w, WIN.h)
+	win:SetSize(WIN.frameW, WIN.frameH)
 	win:SetPoint("CENTER", 0, 40)
 	win:SetFrameStrata("HIGH")
 	win:SetToplevel(true)
 	win:SetClampedToScreen(true)
 	win:SetMovable(true)
 	win:EnableMouse(true)
-	win:RegisterForDrag("LeftButton")
-	win:SetScript("OnDragStart", win.StartMoving)
-	win:SetScript("OnDragStop", win.StopMovingOrSizing)
 	win:HookScript("OnHide", win.StopMovingOrSizing)
-	Kit.windowBack(win)
 	table.insert(UISpecialFrames, "NowForeverFrame") -- Esc closes it
 
-	local name = Kit.text(win, 14, GOLD, "CENTER")
-	name:SetPoint("TOP", 0, -11)
-	name:SetText(ns.TITLE)
-	local close = Kit.redButton(win, "close", 22, function() win:Hide() end)
-	close:SetFrameLevel(win:GetFrameLevel() + 20)
-	close:SetPoint("TOPRIGHT", -6, -6)
-	win._tabs = {}
-	local before
+	local inset, top = Kit.chrome(win, ns.TITLE .. " v" .. ns.VERSION, ns.LOGO)
+	win._inset = inset
 	for _, p in ipairs(PAGES) do
-		local page = p[1]
-		local b = Kit.link(win, 12, function() showPage(page) end)
-		if before then b:SetPoint("LEFT", before, "RIGHT", 14, 0) else b:SetPoint("TOPLEFT", 14, -30) end
-		before = b
-		win._tabs[page] = b
-		win["_" .. page] = CreateFrame("Frame", nil, win)
-		win["_" .. page]:SetAllPoints(win)
+		local page = CreateFrame("Frame", nil, inset)
+		page:SetAllPoints(inset)
+		page:Hide()
+		win["_" .. p[1]] = page
 	end
-	Kit.divider(win, -50)
 	buildSessions(win._sessions)
 	buildWanted(win._wanted)
+	buildRecap(win._recap)
 	buildSettings(win._settings)
+	if not (TabSystemMixin and TabSystemOwnerMixin and Mixin and pcall(gameTabs, inset)) then
+		if inset.TabSystem then inset.TabSystem:Hide() end
+		wordTabs(inset, top)
+	end
+	Kit.dress(win) -- after the tabs are made: they are dressed with the frame
 end
 
 function UI.openWindow(page)
@@ -890,7 +1362,9 @@ function UI.refreshTexts()
 	for _, fn in ipairs(texts) do fn() end
 	UI.update()
 	ns.EditMode.refreshTexts()
-	if win and win._page then showPage(win._page) end
+	if not win then return end
+	if win._retitle then pcall(win._retitle) end
+	if win._page then showPage(win._page) end
 end
 
 function UI.init()

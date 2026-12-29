@@ -36,7 +36,7 @@ local function newSession()
 	ns.charDb.current = {
 		startedAt = epoch(), elapsed = 0,
 		xp = 0, levels = 0, quests = 0, questXP = 0,
-		looted = 0, questMoney = 0, vendor = 0,       -- earned, in copper
+		looted = 0, questMoney = 0, trade = 0, vendor = 0, -- earned, in copper
 		repairs = 0, purchases = 0, other = 0,        -- spent
 		rares = {}, gather = {}, zones = {},
 		pending = {},                                 -- [itemID] = count: looted, its price is not loaded yet
@@ -51,6 +51,7 @@ local function archive()
 	s.endedAt = s.leftAt or epoch()
 	s.leftAt, s.pending = nil, nil
 	for _, r in ipairs(s.rares) do r.guid = nil end
+	for _, g in ipairs(s.gather) do g.h = nil end
 	ns.charDb.current = nil
 	if Parser.isEmpty(s) then return end
 	local list = ns.charDb.sessions
@@ -64,6 +65,19 @@ function Tracker.reset()
 	newSession()
 	P.window = {}
 	ns.UI.sessionChanged()
+end
+
+-- Empties the small window's list of materials only: the session goes on counting, and keeps what it gathered
+function Tracker.resetItems()
+	local s = session()
+	if not s then return end
+	for _, g in ipairs(s.gather) do g.h = g.n end
+	ns.UI.update()
+end
+
+-- What the small window lists: gathered since that list was emptied
+function Tracker.shownItems(s)
+	return Parser.sortGathered(Parser.sinceReset(s.gather))
 end
 
 function Tracker.delete(s)
@@ -151,7 +165,41 @@ local function onMoneyLine(msg)
 	local s, copper = session(), Parser.moneyLine(msg)
 	if not (s and copper) then return end
 	s.looted = s.looted + copper
+	if P.trade then P.trade.counted = P.trade.counted + copper end
 	changed()
+end
+
+-- Coin from a trade (a tip, a sale by hand): what the purse gained while the trade was on, once the game says "Trade
+-- complete.". The purse may change before that line or after it. Coin that a loot line or a quest counted meanwhile is
+-- left out. `offered`: the coin the other one put into the trade, when the game tells: with none, nothing is waited for.
+local TRADE_WAIT = 2 -- seconds after its window closed in which a trade's line and its coin may still come
+
+local function trading()
+	local t = P.trade
+	if t and t.ends and now() > t.ends then t, P.trade = nil, nil end
+	return t
+end
+
+local function settleTrade(t)
+	P.trade = nil
+	local s, got = session(), t.gained - t.counted
+	if not s or got <= 0 then return end
+	s.trade = (s.trade or 0) + got
+	changed()
+end
+
+local function onTradeLine(a, b)
+	local msg = type(b) == "string" and b or a
+	local t = trading()
+	if not t or ns.isSecret(msg) or msg ~= (ERR_TRADE_COMPLETE or "Trade complete.") then return end
+	t.done = true
+	t.ends = t.ends or now() + TRADE_WAIT
+	if t.gained > t.counted then settleTrade(t)
+	elseif t.offered == 0 then P.trade = nil end -- things alone: what the purse gains next is not this trade's
+end
+
+local function onTradeOffer()
+	if P.trade then P.trade.offered = number(ask(GetTargetTradeMoney)) end
 end
 
 local function onPurse()
@@ -160,7 +208,15 @@ local function onPurse()
 	local lost = (P.purse or cur) - cur
 	P.purse = cur
 	local s = session()
-	if not s or lost <= 0 then return end
+	if not s or lost == 0 then return end
+	if lost < 0 then -- it grew: loot and quests are counted from their own lines, only a trade's coin from the purse
+		local trade = trading()
+		if trade then
+			trade.gained = trade.gained - lost
+			if trade.done and trade.gained > trade.counted then settleTrade(trade) end
+		end
+		return
+	end
 	local t = now()
 	if P.merchant or (P.merchantLeft and t - P.merchantLeft < 1.5) then
 		if (P.repairAt and t - P.repairAt < 3) or ask(InRepairMode) then
@@ -225,6 +281,7 @@ local function onQuest(_, xp, money)
 	s.quests = s.quests + 1
 	if not Tracker.atMaxLevel() then s.questXP = s.questXP + (tonumber(xp) or 0) end
 	s.questMoney = s.questMoney + (tonumber(money) or 0)
+	if P.trade then P.trade.counted = P.trade.counted + (tonumber(money) or 0) end
 	changed()
 end
 
@@ -329,6 +386,10 @@ local function look(unit)
 	if ask(UnitIsDead, unit) then
 		if info.fought then markKilled(info) end
 	else
+		if not info.told and info.name then -- once for each one met
+			info.told = true
+			ns.Alert.rare(info)
+		end
 		local fighting = ask(UnitAffectingCombat, unit)
 		if fighting and ask(UnitAffectingCombat, "player") then info.fought = now()
 		elseif fighting == false then info.fought = nil end -- it went home
@@ -504,11 +565,21 @@ function Tracker.init()
 
 	on("CHAT_MSG_MONEY", onMoneyLine)
 	on("PLAYER_MONEY", onPurse)
-	on("MERCHANT_SHOW", function() P.merchant = true end)
+	on("MERCHANT_SHOW", function()
+		P.merchant = true
+		if P.trade and P.trade.done then P.trade = nil end -- what the purse gains now is a sale
+	end)
 	on("MERCHANT_CLOSED", function()
 		P.merchant = nil
 		P.merchantLeft = now()
 	end)
+	on("TRADE_SHOW", function() P.trade = { gained = 0, counted = 0 } end)
+	on("TRADE_CLOSED", function() -- said at a finished trade and at a cancelled one, sometimes twice
+		if P.trade then P.trade.ends = P.trade.ends or now() + TRADE_WAIT end
+	end)
+	on("TRADE_MONEY_CHANGED", onTradeOffer)
+	on("TRADE_ACCEPT_UPDATE", onTradeOffer)
+	on("UI_INFO_MESSAGE", onTradeLine)
 	if type(hooksecurefunc) == "function" and type(RepairAllItems) == "function" then
 		hooksecurefunc("RepairAllItems", function(fromGuild)
 			if not fromGuild then P.repairAt = now() end

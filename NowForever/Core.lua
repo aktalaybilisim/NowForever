@@ -85,6 +85,8 @@ local function help()
 		{ "/now", "pencereyi aç / kapat", "open / close the window" },
 		{ "/now sessions", "eski oturumlar", "older sessions" },
 		{ "/now wanted", "sana saldıranların listesi", "the list of those who attacked you" },
+		{ "/now wanted add", "hedefini listeye ekle", "put your target on that list" },
+		{ "/now recap", "bana ne oldu: son savaşlar ve ölümler", "what happened: the last fights and deaths" },
 		{ "/now new", "yeni oturum başlat (eskisi listeye girer)", "start a new session (the old one goes to the list)" },
 		{ "/now settings", "ayarlar", "settings" },
 		{ "/now minimap", "minimap düğmesini göster / gizle", "show / hide the minimap button" },
@@ -98,6 +100,7 @@ local commands = {
 	[""] = function() ns.UI.toggle() end,
 	sessions = function() ns.UI.openWindow("sessions") end,
 	wanted = function() ns.UI.openWindow("wanted") end,
+	recap = function() ns.UI.openWindow("recap") end,
 	settings = function() ns.UI.openWindow("settings") end,
 	new = function() ns.Tracker.reset() end,
 	minimap = function() Core.setMinimap(not ns.db.minimap) end,
@@ -115,6 +118,7 @@ local function slash(text)
 		else help() end
 		return
 	end
+	if word == "wanted" and rest == "add" then return ns.Wanted.add("target") end
 	(commands[word] or help)()
 end
 
@@ -133,6 +137,7 @@ ns.on("PLAYER_LOGIN", function()
 	ns.Tracker.init()
 	ns.Wanted.init()
 	ns.Alert.init()
+	ns.Recap.init()
 	ns.UI.init()
 	ns.EditMode.init()
 	ns.MinimapButton.build({

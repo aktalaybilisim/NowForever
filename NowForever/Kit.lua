@@ -40,6 +40,7 @@ end
 
 function Kit.text(parent, size, color, justify)
 	local fs = parent:CreateFontString(nil, "OVERLAY")
+	fs._size = size
 	fs:SetFont(font(), size, "")
 	local c = color or Kit.PARCH
 	fs:SetTextColor(c[1], c[2], c[3])
@@ -49,21 +50,135 @@ function Kit.text(parent, size, color, justify)
 	return fs
 end
 
+-- Our font is the game's for this client's own letters: a player's name in another alphabet would be boxes, as a
+-- Cyrillic one was among the attackers in Warsong Gulch. The game keeps a font for each alphabet; a text of a player
+-- gets the one its letters need. Each: the game's name for it, the bytes that tell it, its file where the game
+-- does not say.
+local ALPHABETS = {
+	{ "russian", "[\208-\212][\128-\191]", "Fonts\\FRIZQT___CYR.TTF" }, -- U+0400 to U+052F
+	{ "korean", "[\234-\237][\128-\191][\128-\191]", "Fonts\\2002.TTF" }, -- U+A000 to U+DFFF, the syllables
+	{ "simplifiedchinese", "[\227-\233][\128-\191][\128-\191]", "Fonts\\ARKai_T.ttf" }, -- U+3000 to U+9FFF, kana too
+}
+local alphabetFonts = {}
+
+-- The file for an alphabet, and how much larger the game draws it than Latin letters
+local function alphabetFont(i)
+	local known = alphabetFonts[i]
+	if known then return known[1], known[2] end
+	local file, scale = ALPHABETS[i][3], 1
+	local base = GameFontNormal
+	if base and base.GetFontObjectForAlphabet then
+		local ok, theirs, larger = pcall(function()
+			local f, h = base:GetFontObjectForAlphabet(ALPHABETS[i][1]):GetFont()
+			local _, latin = base:GetFontObjectForAlphabet("roman"):GetFont()
+			return f, h / latin
+		end)
+		if ok and type(theirs) == "string" and not ns.isSecret(theirs) and theirs ~= "" then
+			file = theirs
+			if type(larger) == "number" and not ns.isSecret(larger) and larger >= 1 and larger <= 1.5 then scale = larger end
+		end
+	end
+	alphabetFonts[i] = { file, scale }
+	return file, scale
+end
+
+-- Writes a text that may be in any alphabet: a player's name, a note
+function Kit.say(fs, text)
+	local which
+	if type(text) == "string" and not ns.isSecret(text) then
+		for i, a in ipairs(ALPHABETS) do
+			if text:find(a[2]) then
+				which = i
+				break
+			end
+		end
+	end
+	if fs._alphabet ~= which then
+		fs._alphabet = which
+		local file, scale = font(), 1
+		if which then file, scale = alphabetFont(which) end
+		if not pcall(fs.SetFont, fs, file, fs._size * scale, "") then
+			fs:SetFont(font(), fs._size, "") -- a file this client lacks: our own again
+		end
+	end
+	fs:SetText(text)
+end
+
 function Kit.width(fs)
 	local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
 	return type(w) == "number" and not ns.isSecret(w) and w or 0
 end
 
-function Kit.divider(parent, y)
+-- PWui Forever, our addon that puts the game's own interface in one theme (dark, bronze, a colour): with it our borders,
+-- rings and dividers follow that theme. Without it, with its theme off or its box for the area off, they keep the colours
+-- written here. Areas are PWui's: "windows" for what is in or around a window, "hud" for what stays on the screen.
+local function pwui(call)
+	local fn = type(PWui) == "table" and PWui[call]
+	return type(fn) == "function" and fn or nil
+end
+
+-- paint() colours a piece of ours: now, and again with every change of the theme
+local paints, listening = {}, false
+local function follow(paint)
+	paints[#paints + 1] = paint
+	paint()
+	local onChange = not listening and pwui("OnChange")
+	if onChange then
+		listening = true
+		onChange(function() for _, p in ipairs(paints) do p() end end)
+	end
+end
+
+-- A plain colour of ours (a backdrop's border, a line): set(region, r, g, b, a) with it as the theme has it
+local function colored(region, set, area, r, g, b, a)
+	follow(function()
+		local cr, cg, cb = r, g, b
+		local color = pwui("Color")
+		if color then cr, cg, cb = color(area, r, g, b) end
+		set(region, cr, cg, cb, a)
+	end)
+end
+
+-- The game's art whose colour we never set ourselves: PWui colours it from now on
+local function followArt(tex, area)
+	local dark = pwui("Dark")
+	if dark then dark(tex, area) end
+end
+
+-- A ring around a picture: the game's art with a colour of ours. In a theme it is painted as PWui paints the game's frames
+function Kit.ring(tex, area)
+	follow(function()
+		local tint = pwui("Tint")
+		local on, grey, r, g, b
+		if tint then
+			on, grey, r, g, b = tint(area)
+			if tex.SetDesaturated then tex:SetDesaturated(on and grey or false) end
+		end
+		if on then tex:SetVertexColor(r, g, b) else tex:SetVertexColor(0.92, 0.78, 0.42) end
+	end)
+end
+
+-- PWui themes a window that Esc closes by itself: its border and background, and the inset and tabs where the game's
+-- windows keep them (Inset, TabSystem on the frame). Ours are one level deeper, so they are named there, and PWui is
+-- asked at once so that the window does not flash bright the first time it opens.
+function Kit.dress(win)
+	local frame = win._chrome
+	if frame then frame.Inset, frame.TabSystem = win._inset, win._inset.TabSystem end
+	local dress = pwui("Window")
+	if dress then dress(win) end
+end
+
+function Kit.divider(parent, y, area)
 	local line = parent:CreateTexture(nil, "ARTWORK")
 	line:SetPoint("TOPLEFT", 4, y)
 	line:SetPoint("TOPRIGHT", -4, y)
 	if Kit.art(line, "QuestLog-frame-devider", GLOW) then
 		line:SetHeight(4)
 		line:SetAlpha(0.92)
+		followArt(line, area or "windows")
 	else
 		line:SetHeight(2)
-		line:SetVertexColor(0.70, 0.53, 0.29, 0.65)
+		colored(line, line.SetVertexColor, area or "windows", 0.70, 0.53, 0.29, 0.65)
 	end
 	return line
 end
@@ -73,7 +188,7 @@ function Kit.slimBack(f)
 	f:SetBackdrop({ bgFile = TIP_BG, edgeFile = TIP_BORDER, tile = true, tileSize = 16, edgeSize = 10,
 		insets = { left = 3, right = 3, top = 3, bottom = 3 } })
 	f:SetBackdropColor(0.05, 0.05, 0.06, 0.92)
-	f:SetBackdropBorderColor(0.46, 0.40, 0.30, 0.92)
+	colored(f, f.SetBackdropBorderColor, "hud", 0.46, 0.40, 0.30, 0.92)
 end
 
 -- The big one
@@ -98,15 +213,80 @@ function Kit.windowBack(f)
 		border:SetPoint("TOPLEFT", f, "TOPLEFT", -7, 10)
 		border:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 7, -10)
 		setAtlas(border, "heavybronze-frame-basic", false)
+		followArt(border, "windows")
 		f:SetClampRectInsets(-8, 8, 10, -10)
 	else
 		f:SetBackdrop({ edgeFile = TIP_BORDER, edgeSize = 14 })
-		f:SetBackdropBorderColor(0.82, 0.64, 0.36, 0.95)
+		colored(f, f.SetBackdropBorderColor, "windows", 0.82, 0.64, 0.36, 0.95)
 	end
 end
 
 function Kit.frame(name, parent)
 	return CreateFrame("Frame", name, parent, BACKDROP)
+end
+
+-- The family's window (as Buff Up Forever, Docks Forever and Bag Forever have it): the game's portrait frame with the
+-- addon's logo and its name and version in the title bar, the game's close button, an inset for the pages and room for
+-- the tabs above it. Where a client lacks the frame: a panel of our own with the same places.
+-- Answers the inset and the layer the tabs' fallback is drawn on.
+function Kit.chrome(win, title, logo)
+	local ok, content = pcall(CreateFrame, "Frame", nil, win, "PortraitFrameTemplateNoCloseButton")
+	if not (ok and content) then
+		Kit.windowBack(win)
+		win:RegisterForDrag("LeftButton")
+		win:SetScript("OnDragStart", win.StartMoving)
+		win:SetScript("OnDragStop", win.StopMovingOrSizing)
+		local name = Kit.text(win, 14, Kit.GOLD, "CENTER")
+		name:SetPoint("TOP", 0, -11)
+		name:SetText(title)
+		local close = Kit.redButton(win, "close", 22, function() win:Hide() end)
+		close:SetFrameLevel(win:GetFrameLevel() + 20)
+		close:SetPoint("TOPRIGHT", -6, -6)
+		Kit.divider(win, -80)
+		local plain = CreateFrame("Frame", nil, win)
+		plain:SetPoint("TOPLEFT", win, "TOPLEFT", 12, -86)
+		plain:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -12, 14)
+		return plain, win
+	end
+	content:SetAllPoints(win)
+	if content.SetTitle then content:SetTitle(title) end
+	if content.SetPortraitToAsset then pcall(content.SetPortraitToAsset, content, logo) end
+	local okInset, inset = pcall(CreateFrame, "Frame", nil, content, "InsetFrameTemplate")
+	if not (okInset and inset) then inset = CreateFrame("Frame", nil, content) end
+	inset:SetPoint("TOPLEFT", content, "TOPLEFT", 12, -86)
+	inset:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -12, 14)
+	-- dragged by its title bar
+	local drag = CreateFrame("Frame", nil, win)
+	drag:SetPoint("TOPLEFT", win, "TOPLEFT", 60, 0)
+	drag:SetPoint("TOPRIGHT", win, "TOPRIGHT", -30, 0)
+	drag:SetHeight(28)
+	drag:SetFrameLevel(content:GetFrameLevel() + 5)
+	drag:EnableMouse(true)
+	drag:RegisterForDrag("LeftButton")
+	drag:SetScript("OnDragStart", function() win:StartMoving() end)
+	drag:SetScript("OnDragStop", function() win:StopMovingOrSizing() end)
+	-- the close button goes over the frame's own pieces: the portrait frame draws its title bar on high levels
+	local top = CreateFrame("Frame", nil, win)
+	top:SetAllPoints(win)
+	local close = CreateFrame("Button", nil, top, "UIPanelCloseButton")
+	close:ClearAllPoints()
+	close:SetSize(19, 19)
+	close:SetPoint("TOPRIGHT", win, "TOPRIGHT", -4, -1)
+	close:SetScript("OnClick", function() win:Hide() end)
+	local function highest(f, best)
+		best = math.max(best or 0, f:GetFrameLevel())
+		if f.GetChildren then
+			for _, child in ipairs({ f:GetChildren() }) do best = highest(child, best) end
+		end
+		return best
+	end
+	win:HookScript("OnShow", function()
+		local level = highest(content) + 5
+		top:SetFrameLevel(level)
+		close:SetFrameLevel(level + 2)
+	end)
+	win._chrome, win._close = content, close
+	return inset, top
 end
 
 local RED = {
@@ -139,15 +319,16 @@ function Kit.redButton(parent, kind, size, onClick)
 end
 
 -- A round arrow in a small box
-function Kit.resetButton(parent, onClick)
+function Kit.resetButton(parent, onClick, size)
+	size = size or 18
 	local b = CreateFrame("Button", nil, parent, BACKDROP)
-	b:SetSize(18, 18)
+	b:SetSize(size, size)
 	b:SetBackdrop({ bgFile = DARK_BG, edgeFile = TIP_BORDER, tile = true, tileSize = 12, edgeSize = 8,
 		insets = { left = 2, right = 2, top = 2, bottom = 2 } })
 	b:SetBackdropColor(0.08, 0.07, 0.06, 0.92)
-	b:SetBackdropBorderColor(0.62, 0.50, 0.24, 0.95)
+	colored(b, b.SetBackdropBorderColor, "hud", 0.62, 0.50, 0.24, 0.95)
 	local icon = b:CreateTexture(nil, "ARTWORK")
-	icon:SetSize(11, 11)
+	icon:SetSize(size - 7, size - 7)
 	icon:SetPoint("CENTER")
 	Kit.art(icon, "UI-RefreshButton", "Interface\\Buttons\\UI-RefreshButton")
 	icon:SetVertexColor(1, 0.86, 0.34)
@@ -156,55 +337,21 @@ function Kit.resetButton(parent, onClick)
 	return b
 end
 
+-- The game's own button, as in the family's other windows
 function Kit.button(parent, w, h, onClick)
-	local b
-	if Kit.hasAtlas("common-dropdown-c-button") then
-		b = CreateFrame("Button", nil, parent)
-		local bg = b:CreateTexture(nil, "BACKGROUND")
-		bg:SetPoint("TOPLEFT", -6, 6)
-		bg:SetPoint("BOTTOMRIGHT", 6, -6)
-		setAtlas(bg, "common-dropdown-c-button", false)
-		b._label = Kit.text(b, 11, Kit.GOLD, "CENTER")
-		b._label:SetPoint("CENTER")
-		b:SetScript("OnEnter", function(self)
-			setAtlas(bg, "common-dropdown-c-button-hover-1", false)
-			self._label:SetTextColor(1, 1, 1)
-		end)
-		b:SetScript("OnLeave", function(self)
-			setAtlas(bg, "common-dropdown-c-button", false)
-			self._label:SetTextColor(Kit.GOLD[1], Kit.GOLD[2], Kit.GOLD[3])
-		end)
-		b:SetScript("OnMouseDown", function() setAtlas(bg, "common-dropdown-c-button-pressed-1", false) end)
-		b:SetScript("OnMouseUp", function() setAtlas(bg, "common-dropdown-c-button", false) end)
-		function b.say(text) b._label:SetText(T(text)) end
-	else
-		b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-		function b.say(text) b:SetText(T(text)) end
-	end
+	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	function b.say(text) b:SetText(T(text)) end
 	b:SetSize(w, h)
 	b:SetScript("OnClick", onClick)
 	return b
 end
 
+-- The game's own check box, as in the family's other windows
 function Kit.check(parent, onClick)
-	local cb
-	if Kit.hasAtlas("questlog-icon-ticksquare") and Kit.hasAtlas("questlog-icon-checkmark-yellow") then
-		cb = CreateFrame("CheckButton", nil, parent)
-		cb:SetSize(18, 18)
-		local box = cb:CreateTexture(nil, "BACKGROUND")
-		box:SetAllPoints(cb)
-		setAtlas(box, "questlog-icon-ticksquare", false)
-		local mark = cb:CreateTexture(nil, "OVERLAY")
-		mark:SetPoint("CENTER", 1, 1)
-		mark:SetSize(16, 16)
-		setAtlas(mark, "questlog-icon-checkmark-yellow", false)
-		cb:SetCheckedTexture(mark)
-	else
-		cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-		cb:SetSize(20, 20)
-	end
+	local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+	cb:SetSize(24, 24)
 	cb._label = Kit.text(parent, 11.5, Kit.PARCH)
-	cb._label:SetPoint("LEFT", cb, "RIGHT", 6, 0)
+	cb._label:SetPoint("LEFT", cb, "RIGHT", 2, 1)
 	function cb.say(text)
 		cb._label:SetText(T(text))
 		cb:SetHitRectInsets(0, -(Kit.width(cb._label) + 8), 0, 0)
